@@ -1,0 +1,55 @@
+/*
+ * CLDiffRT - Minimal freestanding <cstdint> for -nostdinc C++ builds.
+ *
+ * Purpose:
+ *   C++ wrapper over the freestanding <stdint.h>: puts the fixed-width
+ *   types into namespace std (and keeps the global names), so cldiffrt.h
+ *   can be parsed by a C++17/C++20 compiler with -ffreestanding -nostdinc.
+ *
+ * Role in the cldiffrt architecture:
+ *   Only used by the freestanding C++ verification build.
+ *
+ * Requirements:
+ *   - Any freestanding C++17/20 compiler.
+ *
+ * Compatibility:
+ *   - C++ only.
+ */
+
+#ifndef CLDIFFRT_FREESTANDING_CSTDINT
+#define CLDIFFRT_FREESTANDING_CSTDINT
+
+#include <stdint.h>
+
+namespace std {
+    using ::int8_t;
+    using ::int16_t;
+    using ::int32_t;
+    using ::int64_t;
+    using ::uint8_t;
+    using ::uint16_t;
+    using ::uint32_t;
+    using ::uint64_t;
+    using ::intmax_t;
+    using ::uintmax_t;
+    using ::intptr_t;
+    using ::uintptr_t;
+    using ::int_least8_t;
+    using ::int_least16_t;
+    using ::int_least32_t;
+    using ::int_least64_t;
+    using ::uint_least8_t;
+    using ::uint_least16_t;
+    using ::uint_least32_t;
+    using ::uint_least64_t;
+    using ::int_fast8_t;
+    using ::int_fast16_t;
+    using ::int_fast32_t;
+    using ::int_fast64_t;
+    using ::uint_fast8_t;
+    using ::uint_fast16_t;
+    using ::uint_fast32_t;
+    using ::uint_fast64_t;
+}
+
+#endif /* CLDIFFRT_FREESTANDING_CSTDINT */

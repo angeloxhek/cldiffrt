@@ -1,0 +1,29 @@
+/*
+ * CLDiffRT - Minimal freestanding <cstddef> for -nostdinc C++ builds.
+ *
+ * Purpose:
+ *   C++ wrapper over the freestanding <stddef.h>: exposes size_t,
+ *   ptrdiff_t, NULL and offsetof through namespace std so cldiffrt.h and
+ *   cldhashrt.h parse under -ffreestanding -nostdinc.
+ *
+ * Role in the cldiffrt architecture:
+ *   Only used by the freestanding C++ verification build.
+ *
+ * Requirements:
+ *   - Any freestanding C++17/20 compiler.
+ *
+ * Compatibility:
+ *   - C++ only.
+ */
+
+#ifndef CLDIFFRT_FREESTANDING_CSTDDEF
+#define CLDIFFRT_FREESTANDING_CSTDDEF
+
+#include <stddef.h>
+
+namespace std {
+    using ::size_t;
+    using ::ptrdiff_t;
+}
+
+#endif /* CLDIFFRT_FREESTANDING_CSTDDEF */
