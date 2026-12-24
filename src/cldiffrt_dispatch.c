@@ -19,6 +19,9 @@
  *   - Safe wrappers (cldiff8, cldiffv2_64, ...) perform the original
  *     NULL-pointer checks here, once, and then call the backend's _fast
  *     kernel through the table.
+ *   - cldiffv2_fast*_fixed16 routes the canonical 16-lane cldiffv2
+ *     keystream generator (used by cldhash, upstream cldiff.h P1) into
+ *     the same active table, so one backend switch accelerates it too.
  *
  * Requirements:
  *   - C11 (or C++17/20), freestanding-safe (-ffreestanding -nostdinc).
@@ -187,6 +190,36 @@ void cldiffv2_64(uint64_t* pp, uint64_t* gp, uint64_t* wp, uint64_t* xp,
 {
     if (!pp || !gp || !wp || !xp || !out) return;
     g_cldiffrt_active->v2_u64(pp, gp, wp, xp, out);
+}
+
+/* ------------------------------------------------------------------------- */
+/* v2 - fixed 16-lane canonical block generator (cldhash keystream, P1).      */
+/* The algorithmic lane count is 16 in EVERY backend: the same math as the   */
+/* reference 8-lane v2 above, only the feed-forward fold width differs.      */
+/* ------------------------------------------------------------------------- */
+
+void cldiffv2_fast8_fixed16(uint8_t* pp, uint8_t* gp, uint8_t* wp, uint8_t* xp,
+                            uint8_t* out)
+{
+    g_cldiffrt_active->v2f16_u8(pp, gp, wp, xp, out);
+}
+
+void cldiffv2_fast16_fixed16(uint16_t* pp, uint16_t* gp, uint16_t* wp,
+                             uint16_t* xp, uint16_t* out)
+{
+    g_cldiffrt_active->v2f16_u16(pp, gp, wp, xp, out);
+}
+
+void cldiffv2_fast32_fixed16(uint32_t* pp, uint32_t* gp, uint32_t* wp,
+                             uint32_t* xp, uint32_t* out)
+{
+    g_cldiffrt_active->v2f16_u32(pp, gp, wp, xp, out);
+}
+
+void cldiffv2_fast64_fixed16(uint64_t* pp, uint64_t* gp, uint64_t* wp,
+                             uint64_t* xp, uint64_t* out)
+{
+    g_cldiffrt_active->v2f16_u64(pp, gp, wp, xp, out);
 }
 
 /* ------------------------------------------------------------------------- */

@@ -20,9 +20,13 @@
  *   single backend switch accelerates cldiff and cldhash together.
  *
  * Mathematical guarantees:
- *   Formulas, rounds, constants and salt/nonce derivation are byte-for-
- *   byte the original cldhash.h code - only exported symbol names differ,
- *   so every backend produces identical 256-bit digests.
+ *   Formulas, rounds, constants, salt derivation and digest format are
+ *   byte-for-byte the original cldhash.h code INCLUDING the upstream
+ *   P1-P8 changeset (canonical fixed 16-lane clddiffv2 keystream, width
+ *   final avalanche, T-function seed salt, canonical little-endian word
+ *   loads, honest byte realsize units, tail words retaining keystream)
+ *   - only exported symbol names differ, so every backend produces
+ *   identical 256-bit digests.
  *
  * Requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
@@ -50,9 +54,15 @@
  * Always call the extern "C" dispatcher entry points (cldiffv2_fast8, ...):
  * they exist in every build - hosted or freestanding, C or C++ - unlike the
  * header's C++ template wrappers, which are hosted-C++-only.
+ *
+ * P1: the cldhash keystream uses the CANONICAL fixed 16-lane clddiffv2
+ * generator (cldiffv2_fast*_fixed16), independent of any compile-time
+ * lane configuration - digests are identical in every backend and build.
  */
+#define CLDHASHRT_V2F16_I(SFX) cldiffv2_fast##SFX##_fixed16
+#define CLDHASHRT_V2F16(SFX) CLDHASHRT_V2F16_I(SFX)
 #define CLDHASHRT_H_CALL_DIFFV2(SFX, TYPE, P, G, W, X, OUT) \
-        CLDHASHRT_H_JOIN(cldiffv2_fast, SFX)((P), (G), (W), (X), (OUT))
+        CLDHASHRT_V2F16(SFX)((P), (G), (W), (X), (OUT))
 #define CLDHASHRT_H_CALL_DIFFV3(SFX, TYPE, P, G, W, X) \
         CLDHASHRT_H_JOIN(cldiffv3_fast, SFX)((P), (G), (W), (X))
 #endif
@@ -80,43 +90,12 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(16, uint16_t)
 CLDHASHRT_H_DEFINE_DIFF_ADAPTER(32, uint32_t)
 CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
 
+#ifndef CLDHASHRT_H_MUL
 #define CLDHASHRT_H_MUL(TYPE, A, B) \
     ((TYPE)((uint64_t)(A) * (uint64_t)(B)))
+#endif
 
 #define CLDHASHRT_H_DEFINE_BLOCK_API(SFX, TYPE)                               \
-    static inline TYPE CLDHASHRT_H_JOIN(cldhash_rotl, SFX)(TYPE value)        \
-    {                                                                       \
-        const unsigned bits = (unsigned)(sizeof(TYPE) * 8U);                \
-        const unsigned shift = bits / 4U + 1U;                              \
-        const uint64_t wide = (uint64_t)value;                              \
-        return (TYPE)((wide << shift) | (wide >> (bits - shift)));           \
-    }                                                                       \
-                                                                            \
-    static inline TYPE CLDHASHRT_H_JOIN(cldhash_vec4_len, SFX)(               \
-        TYPE dx, TYPE dy, TYPE dz, TYPE dw)                                 \
-    {                                                                       \
-        const unsigned W = (unsigned)(sizeof(TYPE) * 8U);                  \
-        const unsigned H = W / 2U;                                          \
-        const unsigned S0 = H - 3U;                                         \
-        const unsigned S1 = H - 1U;                                         \
-        const unsigned S2 = H + 1U;                                         \
-        const unsigned S3 = H + 3U;                                         \
-        const TYPE c5 = (TYPE)5U;                                           \
-                                                                            \
-        dx = (TYPE)(dx + (CLDHASHRT_H_MUL(TYPE, dx, dx) | c5));               \
-        dy = (TYPE)(dy + (CLDHASHRT_H_MUL(TYPE, dy, dy) | c5));               \
-        dz = (TYPE)(dz + (CLDHASHRT_H_MUL(TYPE, dz, dz) | c5));               \
-        dw = (TYPE)(dw + (CLDHASHRT_H_MUL(TYPE, dw, dw) | c5));               \
-                                                                            \
-        TYPE norm = (TYPE)(                                                 \
-            (dx ^ (dy >> S0)) +                                             \
-            (dy ^ (dz >> S1)) +                                             \
-            (dz ^ (dw >> S2)) +                                             \
-            (dw ^ (dx >> S3)));                                             \
-                                                                            \
-        return (TYPE)(norm ^ (norm >> H));                                  \
-    }                                                                       \
-                                                                            \
     extern bool CLDHASHRT_FN(cldhash_init_block, SFX)(             \
         CLDHASHRT_H_JOIN(CLDHashBlock, SFX)* blk,                             \
         size_t n,                                                           \
@@ -137,11 +116,29 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
                                                                             \
         blk->offset = block_index * unit_bytes;                             \
         blk->realsize = byte_size;                                          \
-        blk->p = (TYPE)block_index;                                         \
-        blk->g = (TYPE)((uint64_t)block_index >> (sizeof(TYPE) * 4U));       \
-        blk->w = (TYPE)((uint64_t)layer ^                                   \
-            ((uint64_t)byte_size >> (sizeof(TYPE) * 4U)));                  \
-        blk->x = (TYPE)byte_size;                                           \
+        const uint64_t seed = cldhash_mix_seed64(                           \
+            (uint64_t)block_index, (uint64_t)byte_size, (uint64_t)layer);   \
+        if (sizeof(TYPE) == 1U) {                                           \
+            blk->p = (TYPE)seed;                                            \
+            blk->g = (TYPE)(seed >> 8);                                     \
+            blk->w = (TYPE)(seed >> 16);                                    \
+            blk->x = (TYPE)(seed >> 24);                                    \
+        } else if (sizeof(TYPE) == 2U) {                                    \
+            blk->p = (TYPE)seed;                                            \
+            blk->g = (TYPE)(seed >> 16);                                    \
+            blk->w = (TYPE)(seed >> 32);                                    \
+            blk->x = (TYPE)(seed >> 48);                                    \
+        } else if (sizeof(TYPE) == 4U) {                                    \
+            blk->p = (TYPE)seed;                                            \
+            blk->g = (TYPE)(seed >> 32);                                    \
+            blk->w = (TYPE)(seed >> 8);                                     \
+            blk->x = (TYPE)(seed >> 24);                                    \
+        } else {                                                            \
+            blk->p = (TYPE)seed;                                            \
+            blk->g = (TYPE)cldhash_rotl64_small(seed, 21U);                 \
+            blk->w = (TYPE)(seed ^ cldhash_rotl64_small(seed, 42U));        \
+            blk->x = (TYPE)(seed ^ cldhash_rotl64_small(seed, 7U));         \
+        }                                                                   \
                                                                             \
         for (size_t i = 0; i < CLDHASHRT_H_SALT_SIZE; ++i) {                  \
             blk->salt[i] = CLDHASHRT_H_JOIN(cldhash_call_diffv3, SFX)(        \
@@ -178,7 +175,7 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
             return false;                                                   \
                                                                             \
         prev->offset += prev->realsize;                                     \
-        prev->realsize = n;                                                 \
+        prev->realsize = n * sizeof(TYPE);                                  \
         cldhash_memcpy(prev->block, block, n * sizeof(TYPE));               \
                                                                             \
         if (n < CLDHASHRT_H_BLOCK_SIZE) {                                     \
@@ -208,16 +205,16 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
             &blk->salt[0], &blk->salt[1], &blk->salt[2],                    \
             &blk->salt[3], blk->block);                                     \
                                                                             \
-        for (size_t i = 0; i < n; ++i)                                      \
-            blk->block[i] ^= src[i];                                        \
-                                                                            \
-        if (n < CLDHASHRT_H_BLOCK_SIZE) {                                     \
-            cldhash_memset(                                                 \
-                blk->block + n,                                             \
-                0,                                                          \
-                (CLDHASHRT_H_BLOCK_SIZE - n) * sizeof(TYPE));                 \
+        {                                                                   \
+            const unsigned char* src_bytes =                                \
+                (const unsigned char*)(const void*)src;                     \
+            for (size_t i = 0; i < n; ++i)                                  \
+                blk->block[i] ^= CLDHASHRT_H_JOIN(cldhash_load, SFX)(        \
+                    src_bytes + i * sizeof(TYPE));                          \
         }                                                                   \
                                                                             \
+        /* Tail words (i >= n) keep the keystream: length separation is    \
+         * carried by the salt and realsize, and the tail retains entropy. */\
         return true;                                                        \
     }                                                                       \
                                                                             \
@@ -324,6 +321,22 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
             out[s * 4U + 3U] ^= (TYPE)(h3 + s3);                            \
         }                                                                   \
                                                                             \
+        /* Final avalanche pass (W < 64 only): per-word post-mix with a     \
+         * forward chain (P2). Without it the narrow widths show a          \
+         * ~0.22-0.28 MSB flip probability because the triangular          \
+         * T-function rounds do not carry high-bit differences downward;   \
+         * sequential (in-place) chaining propagates each word's           \
+         * difference into all later words. u64 is left untouched (already  \
+         * ~0.50). */                                                      \
+        if (sizeof(TYPE) < 8U) {                                           \
+            size_t wi;                                                     \
+            for (wi = 0; wi < OutWords; ++wi)                              \
+                out[wi] = CLDHASHRT_H_JOIN(cldhash_postmix, SFX)(out[wi]);  \
+            for (wi = 0; wi < OutWords; ++wi)                              \
+                out[wi] ^= CLDHASHRT_H_JOIN(cldhash_rotl, SFX)(             \
+                    out[wi == 0U ? OutWords - 1U : wi - 1U]);               \
+        }                                                                   \
+                                                                            \
         return true;                                                        \
     }                                                                       \
                                                                             \
@@ -352,3 +365,5 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
 #undef CLDHASHRT_FN
 #undef CLDHASHRT_FN_X
 #undef CLDHASHRT_FN_I
+#undef CLDHASHRT_V2F16
+#undef CLDHASHRT_V2F16_I

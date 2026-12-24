@@ -16,9 +16,9 @@
  *   - Until the OS/application explicitly selects a faster backend the
  *     switch reads CLDIFFRT_BACKEND_SCALAR, so a cold start can never
  *     raise SIGILL (no CPUID, no inline assembly, no <cpuid.h>).
- *   - Also owns the single definition of the cldhash allocator hooks
- *     (cldhash_g_malloc / cldhash_g_free) shared by all translation
- *     units.
+ *   - Allocation is compile-time only (CLDHASHRT_MALLOC_FN /
+ *     CLDHASHRT_FREE_FN, P7): there are no allocator globals and no
+ *     set_allocators() entry point anywhere in the library.
  *
  * Requirements:
  *   - C11 (or C++17/20), freestanding-safe (-ffreestanding -nostdinc).
@@ -31,18 +31,6 @@
 #include "cldhashrt.h"
 #include "cldhashrt_internal.h"
 #include "cldiffrt.h"
-
-/* Single process-wide allocator hooks (declared extern in cldhashrt.h). */
-cldhash_malloc_func_t cldhash_g_malloc = 0;
-cldhash_free_func_t cldhash_g_free = 0;
-
-void cldhash_set_allocators(
-    cldhash_malloc_func_t malloc_func,
-    cldhash_free_func_t free_func)
-{
-    cldhash_g_malloc = malloc_func;
-    cldhash_g_free = free_func;
-}
 
 /* Resolve the active table from the shared cldiffrt backend switch. */
 static const cldhash_backend_vt* cldhash_vt_active(void)

@@ -42,7 +42,11 @@ const cldiffrt_backend_vt cldiffrt_sse2_vt = {
     &cldiffrt_scalar_cldiffv3_fast8,
     &cldiffrt_scalar_cldiffv3_fast16,
     &cldiffrt_scalar_cldiffv3_fast32,
-    &cldiffrt_scalar_cldiffv3_fast64
+    &cldiffrt_scalar_cldiffv3_fast64,
+    &cldiffrt_scalar_cldiffv2_fast8_fixed16,
+    &cldiffrt_scalar_cldiffv2_fast16_fixed16,
+    &cldiffrt_scalar_cldiffv2_fast32_fixed16,
+    &cldiffrt_scalar_cldiffv2_fast64_fixed16
 };
 
 #else /* native SSE2 build */
@@ -67,7 +71,11 @@ const cldiffrt_backend_vt cldiffrt_sse2_vt = {
     &cldiffrt_sse2_cldiffv3_fast8,
     &cldiffrt_sse2_cldiffv3_fast16,
     &cldiffrt_sse2_cldiffv3_fast32,
-    &cldiffrt_sse2_cldiffv3_fast64
+    &cldiffrt_sse2_cldiffv3_fast64,
+    &cldiffrt_sse2_cldiffv2_fast8_fixed16,
+    &cldiffrt_sse2_cldiffv2_fast16_fixed16,
+    &cldiffrt_sse2_cldiffv2_fast32_fixed16,
+    &cldiffrt_sse2_cldiffv2_fast64_fixed16
 };
 
 #endif /* CLDIFFRT_SIMD_ALIAS */

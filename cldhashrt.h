@@ -5,14 +5,17 @@
  * Description:
  *   cldhashrt is the multi-file, runtime-dispatched descendant of the
  *   original single-header cldhash.h. It preserves 100% mathematical and
- *   bit-exact compatibility with the reference cldhash digests while
- *   routing every heavy block-layer operation (and, through it, all
- *   cldiffv2/cldiffv3 keystream calls) through the cldiffrt runtime
- *   backend dispatcher. The library itself contains ZERO inline assembly,
- *   never includes <cpuid.h>/<intrin.h> and never probes the CPU.
+ *   bit-exact compatibility with the reference cldhash digests - including
+ *   the upstream P1-P8 changeset (canonical 16-lane keystream, avalanche
+ *   finalizer, T-function salt, little-endian streams, memcpy loads,
+ *   empty input, macro allocators, honest realsize units) - while routing
+ *   every heavy block-layer operation (and, through it, all cldiffv2/
+ *   cldiffv3 keystream calls) through the cldiffrt runtime backend
+ *   dispatcher. The library itself contains ZERO inline assembly, never
+ *   includes <cpuid.h>/<intrin.h> and never probes the CPU.
  *
  * Role in the cldiffrt architecture:
- *   - Public header of the hash family: allocator hooks, freestanding
+ *   - Public header of the hash family: allocator macros, freestanding
  *     memset/memcpy, the CLDHashBlock, CLDHashResult and CLDHashStream
  *     types for u8/u16/u32/u64, and the header-only hash/stream/string
  *     layers.
@@ -20,27 +23,64 @@
  *     compiled once per backend into src/cldhashrt_scalar.c,
  *     src/cldhashrt_sse2.c, src/cldhashrt_avx2.c, src/cldhashrt_avx512.c
  *     (body: src/cldhashrt_backend_impl.inc) and exposed through the
- *     dispatcher in src/cldhashrt_dispatch.c.
+ *     dispatcher in src/cldhashrt_dispatch.c. Its cldiffv2 keystream is
+ *     the canonical fixed 16-lane generator (cldiffv2_fast*_fixed16), so
+ *     digests never depend on the compile-time lane configuration (P1).
  *   - Backend selection shares the single cldiffrt switch: whatever the
  *     OS/application selects with cldiffrt_set_backend() (or the
  *     cldhashrt_set_backend() alias) is used by cldiff and cldhash alike.
  *     Until then the safe CLDIFFRT_BACKEND_SCALAR backend is active.
  *
+ * Important semantics (read before relying on hash values):
+ *   - Hash values are canonical: the keystream always uses a fixed
+ *     16-lane cldiffv2 (CLDHASHRT_H_CANONICAL_LANES), so the same input
+ *     hashes identically in every backend and every build. Widths u8/u16/
+ *     u32 additionally run a constant-free final avalanche pass (P2).
+ *   - Empty input is valid: a non-NULL data pointer with count/length 0
+ *     hashes the empty message and returns layers==1 (one-shot APIs) /
+ *     a one-layer finalized stream. data == NULL always fails, as does a
+ *     NULL output pointer and allocation failure (P6).
+ *   - Typed one-shot APIs take TYPE* but access the buffer exclusively
+ *     through memcpy-style loads, so any alignment is accepted (no
+ *     alignment or strict-aliasing UB, P5). The byte-stream APIs accept
+ *     any alignment and any chunking and assemble words in canonical
+ *     little-endian order (P4), so a byte stream hashes the same on
+ *     little- and big-endian hosts.
+ *
+ * Allocator (compile-time configuration, no runtime setter):
+ *   All internal buffers are allocated through CLDHASHRT_MALLOC_FN /
+ *   CLDHASHRT_FREE_FN, each a function designator with signature
+ *   void* (*)(size_t) / void (*)(void*) (P7):
+ *   - Hosted builds (default): plain malloc/free - <stdlib.h> in C,
+ *     std::malloc/std::free via <cstdlib> in C++.
+ *   - Freestanding builds: no default exists; define both macros before
+ *     including this header (and when building the library), or
+ *     compilation stops with an #error. Define them consistently for the
+ *     whole build: the header layers and the library block layer must
+ *     agree on one allocator. There are no allocator globals and nothing
+ *     to synchronize between threads/TUs.
+ *
  * Mathematical guarantees:
  *   - Formulas, rounds, constants, salt derivation and the 32-byte digest
- *     are byte-for-byte identical to the original cldhash; every backend
- *     yields the same digests (see tests/cldhash_test_c11.c,
+ *     are byte-for-byte identical to the original cldhash (post-P1-P8);
+ *     every backend yields the same digests (see tests/cldhash_test_c11.c,
  *     tests/cldhash_test_cpp.cpp and tests/cldiff_backend_equiv_test).
  *
  * Requirements:
- *   - C11 (or C++20 for the template layer), freestanding-safe
- *     (-ffreestanding -nostdinc with the headers from freestanding/).
+ *   - C11 (or C++17/C++20 for the template layer), freestanding-safe
+ *     (-ffreestanding -nostdinc with the headers from freestanding/ and
+ *     the allocator macros predeclared).
  *   - Link against the cldiffrt library units.
  *
  * Language support:
- *   - C++20: CLDHashIntType concept, std::string helpers.
- *   - C11: plain type-suffixed C functions (cldhash_hash_raw64, ...).
- *   - extern "C" linkage for all C entry points when compiled as C++.
+ *   - C11: type-generic `_Generic` macros plus explicit type-suffixed
+ *     functions (cldhash_hash_raw8/16/32/64, ...); C99: suffixed only.
+ *   - C++17/C++20: templates constrained to unsigned integral types of
+ *     1/2/4/8 bytes (a `concept` in C++20, plain templates before) and -
+ *     in hosted builds - std::string convenience wrappers (disable with
+ *     CLDHASHRT_H_NO_STD_STRING; auto-disabled when freestanding).
+ *   - All public types are plain C structs declared inside extern "C" in
+ *     C++ mode; all C entry points have extern "C" linkage.
  *
  * License (MIT):
  *   Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -69,10 +109,30 @@
 #include <stddef.h>
 
 #ifdef __cplusplus
-#if __cplusplus >= 202002L && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
-#include <concepts>
-#include <string>
+/*
+ * The strongly-typed C++ template layer needs <type_traits>, which is not
+ * a freestanding header: it is only pulled in for hosted builds. The
+ * extern "C" core (block/stream/string C API) stays available everywhere.
+ */
+#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__
 #include <type_traits>
+#define CLDHASHRT_H_HOSTED_CXX 1
+#else
+#define CLDHASHRT_H_HOSTED_CXX 0
+#endif
+#if CLDHASHRT_H_HOSTED_CXX && __cplusplus >= 202002L
+#include <concepts>
+#endif
+/*
+ * std::string wrappers need a hosted standard library; freestanding C++
+ * (e.g. -ffreestanding kernels) keeps only the char* APIs. Define
+ * CLDHASHRT_H_NO_STD_STRING to drop them explicitly in hosted builds.
+ */
+#if CLDHASHRT_H_HOSTED_CXX && !defined(CLDHASHRT_H_NO_STD_STRING)
+#include <string>
+#define CLDHASHRT_H_HAVE_STD_STRING 1
+#else
+#define CLDHASHRT_H_HAVE_STD_STRING 0
 #endif
 #else
 #include <stdbool.h>
@@ -104,6 +164,12 @@ int cldhashrt_backend_available(cldiffrt_backend_t backend);
 #define CLDHASHRT_H_MAGIC            0x434C4448U /* "CLDH" */
 #define CLDHASHRT_H_FULLSTRING_CAP   128U
 
+/* Canonical cldiffv2 lane count used for the cldhash keystream. Fixed at
+ * 16 (CLDIFFRT_V2_CANONICAL_LANES) regardless of backend or compile-time
+ * SIMD configuration, so cldhash values are identical everywhere (P1).
+ * Not overridable - part of the hash specification. */
+#define CLDHASHRT_H_CANONICAL_LANES  16U
+
 #ifdef CLDHASHRT_H_NORESTRICT
 #define CLDHASHRT_H_RESTRICT
 #elif defined(_MSC_VER)
@@ -134,44 +200,76 @@ int cldhashrt_backend_available(cldiffrt_backend_t backend);
 #define CLDHASHRT_H_JOIN_I(a, b) a##b
 #define CLDHASHRT_H_JOIN(a, b)   CLDHASHRT_H_JOIN_I(a, b)
 
-typedef void* (*cldhash_malloc_func_t)(size_t);
-typedef void  (*cldhash_free_func_t)(void*);
-
-/*
- * Process-wide allocator hooks. Unlike the original single-header (where
- * each TU got its own static copy), the multi-file cldiffrt build keeps
- * ONE definition in src/cldhashrt_dispatch.c so that every unit sees the
- * same hooks - required for correct stream/block ownership across TUs.
- */
-#ifdef __cplusplus
-extern "C" {
+/* Allocator configuration (compile-time only, no globals/setters, P7):
+ * define BOTH CLDHASHRT_MALLOC_FN and CLDHASHRT_FREE_FN before including
+ * this header - and when building the library - to use your own
+ * alloc/free (e.g. an arena allocator in a kernel). The referenced
+ * functions must be declared before the include. In hosted builds they
+ * default to the standard malloc/free; in freestanding builds without
+ * user macros this is a hard error, by design. The macros must be
+ * defined consistently for the whole build: the header layers
+ * (stream/string) and the library block layer allocate through the same
+ * designators. */
+#if defined(CLDHASHRT_MALLOC_FN) || defined(CLDHASHRT_FREE_FN)
+#if !defined(CLDHASHRT_MALLOC_FN) || !defined(CLDHASHRT_FREE_FN)
+#error "cldhashrt: define BOTH CLDHASHRT_MALLOC_FN and CLDHASHRT_FREE_FN before including cldhashrt.h"
 #endif
-extern cldhash_malloc_func_t cldhash_g_malloc;
-extern cldhash_free_func_t cldhash_g_free;
-#ifdef __cplusplus
-} /* extern "C" */
+#elif defined(__cplusplus)
+#if defined(__STDC_HOSTED__) && !__STDC_HOSTED__
+#error "cldhashrt: freestanding build: define CLDHASHRT_MALLOC_FN and CLDHASHRT_FREE_FN before including cldhashrt.h"
+#else
+#include <cstdlib>
+#define CLDHASHRT_MALLOC_FN std::malloc
+#define CLDHASHRT_FREE_FN std::free
 #endif
-
-/* Install custom allocator hooks (defined in src/cldhashrt_dispatch.c). */
-#ifdef __cplusplus
-extern "C" {
-#endif
-void cldhash_set_allocators(
-    cldhash_malloc_func_t malloc_func,
-    cldhash_free_func_t free_func);
-#ifdef __cplusplus
-} /* extern "C" */
+#elif defined(__STDC_HOSTED__) && !__STDC_HOSTED__
+#error "cldhashrt: freestanding build: define CLDHASHRT_MALLOC_FN and CLDHASHRT_FREE_FN before including cldhashrt.h"
+#else
+#include <stdlib.h>
+#define CLDHASHRT_MALLOC_FN malloc
+#define CLDHASHRT_FREE_FN free
 #endif
 
 static inline void* cldhash_malloc(size_t size)
 {
-    return cldhash_g_malloc ? cldhash_g_malloc(size) : NULL;
+    return CLDHASHRT_MALLOC_FN(size);
 }
 
 static inline void cldhash_free(void* ptr)
 {
-    if (ptr && cldhash_g_free)
-        cldhash_g_free(ptr);
+    /* The configured free function must accept NULL, like free(). */
+    CLDHASHRT_FREE_FN(ptr);
+}
+
+/* Alignment- and aliasing-safe word access: loads/stores go through
+ * memcpy semantics (compiler builtin where available, union byte copy
+ * otherwise), never through a cast dereference (upstream cldhash P5). */
+static inline uintptr_t cldhash_load_word(const void* ptr)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    uintptr_t w;
+    __builtin_memcpy(&w, ptr, sizeof w);
+    return w;
+#else
+    union { unsigned char b[sizeof(uintptr_t)]; uintptr_t v; } u;
+    const unsigned char* bp = (const unsigned char*)ptr;
+    size_t j;
+    for (j = 0; j < sizeof(uintptr_t); ++j) u.b[j] = bp[j];
+    return u.v;
+#endif
+}
+
+static inline void cldhash_store_word(void* ptr, uintptr_t w)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_memcpy(ptr, &w, sizeof w);
+#else
+    union { unsigned char b[sizeof(uintptr_t)]; uintptr_t v; } u;
+    unsigned char* bp = (unsigned char*)ptr;
+    size_t j;
+    u.v = w;
+    for (j = 0; j < sizeof(uintptr_t); ++j) bp[j] = u.b[j];
+#endif
 }
 
 static inline void* cldhash_memset(
@@ -180,61 +278,22 @@ static inline void* cldhash_memset(
     size_t n)
 {
     uint8_t* p8 = (uint8_t*)ptr;
-    uint8_t byte_val = (uint8_t)value;
-
-    if (n < sizeof(uintptr_t) * 2U) {
-        while (n--) {
-            *p8++ = byte_val;
-        }
-        return ptr;
-    }
-
-    while (((uintptr_t)p8 & (sizeof(uintptr_t) - 1U)) != 0U) {
-        *p8++ = byte_val;
-        n--;
-    }
-
+    const uint8_t byte_val = (uint8_t)value;
     uintptr_t pattern = byte_val;
-    pattern |= pattern << 8;
+    size_t i = 0;
 
+    pattern |= pattern << 8;
 #if UINTPTR_MAX >= 0xFFFFFFFFU
     pattern |= pattern << 16;
 #endif
-
 #if UINTPTR_MAX >= 0xFFFFFFFFFFFFFFFFULL
     pattern |= pattern << 32;
 #endif
 
-    uintptr_t* p_word = (uintptr_t*)p8;
-    size_t words = n / sizeof(uintptr_t);
-    size_t unrolled = words >> 3;
-
-    while (unrolled--) {
-        p_word[0] = pattern;
-        p_word[1] = pattern;
-        p_word[2] = pattern;
-        p_word[3] = pattern;
-        p_word[4] = pattern;
-        p_word[5] = pattern;
-        p_word[6] = pattern;
-        p_word[7] = pattern;
-        p_word += 8;
-    }
-
-    size_t rem_words = words & 7U;
-
-    while (rem_words--) {
-        *p_word++ = pattern;
-    }
-
-    p8 = (uint8_t*)p_word;
-
-    size_t rem_bytes = n & (sizeof(uintptr_t) - 1U);
-
-    while (rem_bytes--) {
-        *p8++ = byte_val;
-    }
-
+    for (; i + sizeof(uintptr_t) <= n; i += sizeof(uintptr_t))
+        cldhash_store_word(p8 + i, pattern);
+    for (; i < n; ++i)
+        p8[i] = byte_val;
     return ptr;
 }
 
@@ -245,76 +304,15 @@ static inline void* cldhash_memcpy(
 {
     uint8_t* d8 = (uint8_t*)dest;
     const uint8_t* s8 = (const uint8_t*)src;
+    size_t i = 0;
 
-    if (n < sizeof(uintptr_t) * 2U) {
-        while (n--) {
-            *d8++ = *s8++;
-        }
-        return dest;
-    }
-
-    while (((uintptr_t)d8 & (sizeof(uintptr_t) - 1U)) != 0U) {
-        *d8++ = *s8++;
-        n--;
-    }
-
-    if (((uintptr_t)s8 & (sizeof(uintptr_t) - 1U)) == 0U) {
-        uintptr_t* d_word = (uintptr_t*)d8;
-        const uintptr_t* s_word = (const uintptr_t*)s8;
-
-        size_t words = n / sizeof(uintptr_t);
-        size_t unrolled = words >> 3;
-
-        while (unrolled--) {
-            d_word[0] = s_word[0];
-            d_word[1] = s_word[1];
-            d_word[2] = s_word[2];
-            d_word[3] = s_word[3];
-            d_word[4] = s_word[4];
-            d_word[5] = s_word[5];
-            d_word[6] = s_word[6];
-            d_word[7] = s_word[7];
-
-            d_word += 8;
-            s_word += 8;
-        }
-
-        size_t rem_words = words & 7U;
-
-        while (rem_words--) {
-            *d_word++ = *s_word++;
-        }
-
-        d8 = (uint8_t*)d_word;
-        s8 = (const uint8_t*)s_word;
-        n &= sizeof(uintptr_t) - 1U;
-    }
-    else {
-        size_t unrolled_bytes = n >> 3;
-
-        while (unrolled_bytes--) {
-            d8[0] = s8[0];
-            d8[1] = s8[1];
-            d8[2] = s8[2];
-            d8[3] = s8[3];
-            d8[4] = s8[4];
-            d8[5] = s8[5];
-            d8[6] = s8[6];
-            d8[7] = s8[7];
-
-            d8 += 8;
-            s8 += 8;
-        }
-
-        n &= 7U;
-    }
-
-    while (n--) {
-        *d8++ = *s8++;
-    }
-
+    for (; i + sizeof(uintptr_t) <= n; i += sizeof(uintptr_t))
+        cldhash_store_word(d8 + i, cldhash_load_word(s8 + i));
+    for (; i < n; ++i)
+        d8[i] = s8[i];
     return dest;
 }
+
 #define CLDHASHRT_H_DECLARE_TYPE(SFX, TYPE)                                   \
     typedef TYPE CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX)                    \
         [CLDHASHRT_H_HASH_BYTES / sizeof(TYPE)];                              \
@@ -364,6 +362,120 @@ CLDHASHRT_H_DECLARE_TYPE(32, uint32_t);
 CLDHASHRT_H_DECLARE_TYPE(64, uint64_t);
 
 #undef CLDHASHRT_H_DECLARE_TYPE
+
+/* -------------------------------------------------------------------------
+ * Hash-core helpers - byte-identical formulas from the original cldhash.h:
+ *   - cldhash_load*    : memcpy-style typed loads, any alignment (P5);
+ *   - cldhash_load_le* : canonical little-endian byte-stream assembly (P4);
+ *   - cldhash_postmix* : final avalanche pass for widths < 64 bit (P2);
+ *   - cldhash_rotl* / cldhash_vec4_len* : block-layer mixing primitives.
+ * Plus the constant-free T-function seed mixer used for the per-block
+ * salt (P3). All static inline: internal linkage, no exported symbols.
+ * ------------------------------------------------------------------------ */
+
+static inline uint64_t cldhash_rotl64_small(uint64_t x, unsigned s)
+{
+    return (uint64_t)((x << s) | (x >> (64U - s)));
+}
+
+/* Constant-free bijective 64-bit seed mixer for (block_index, byte_size,
+ * layer): only Klimov-Shamir T steps x + (x*x | 5), xorshifts and
+ * rotations by small numbers (<= 64). Every step is a permutation of
+ * Z_{2^64}, and (size, layer) enter by XOR with a constant, so distinct
+ * block indices (same size/layer) always yield distinct seeds - no
+ * short period at any word width, no magic constants. */
+static inline uint64_t cldhash_mix_seed64(
+    uint64_t block_index, uint64_t byte_size, uint64_t layer)
+{
+    uint64_t v = block_index;
+    v ^= cldhash_rotl64_small(byte_size, 17U);
+    v ^= cldhash_rotl64_small(layer, 41U);
+    v += (v * v) | 5ULL;
+    v ^= v >> 23;
+    v = cldhash_rotl64_small(v, 11U);
+    v += (v * v) | 5ULL;
+    v ^= v >> 29;
+    v = cldhash_rotl64_small(v, 5U);
+    v += (v * v) | 5ULL;
+    return v;
+}
+
+/* Wrapping multiply with no signed-overflow UB (upstream CLDHASH_H_MUL). */
+#define CLDHASHRT_H_MUL(TYPE, A, B) ((TYPE)((uint64_t)(A) * (uint64_t)(B)))
+
+#define CLDHASHRT_H_DEFINE_HELPERS(SFX, TYPE)                                \
+    static inline TYPE CLDHASHRT_H_JOIN(cldhash_load, SFX)(const void* ptr)  \
+    {                                                                       \
+        union { unsigned char b[sizeof(TYPE)]; TYPE v; } u;                  \
+        const unsigned char* bp = (const unsigned char*)ptr;                 \
+        size_t j;                                                           \
+        for (j = 0; j < sizeof(TYPE); ++j) u.b[j] = bp[j];                   \
+        return u.v;                                                         \
+    }                                                                       \
+                                                                            \
+    static inline TYPE CLDHASHRT_H_JOIN(cldhash_load_le, SFX)(               \
+        const unsigned char* bp)                                            \
+    {                                                                       \
+        uint64_t v = 0;                                                     \
+        size_t j;                                                           \
+        for (j = 0; j < sizeof(TYPE); ++j)                                  \
+            v |= (uint64_t)bp[j] << (8U * j);                               \
+        return (TYPE)v;                                                     \
+    }                                                                       \
+                                                                            \
+    static inline TYPE CLDHASHRT_H_JOIN(cldhash_postmix, SFX)(TYPE x)        \
+    {                                                                       \
+        const unsigned W = (unsigned)(sizeof(TYPE) * 8U);                   \
+        const unsigned half = W / 2U;                                       \
+        const unsigned quarter = W / 4U + 1U;                               \
+        x = CLDHASHRT_H_MUL(TYPE, x, (TYPE)((x ^ (TYPE)2U) | (TYPE)1U));     \
+        x ^= (TYPE)(x >> half);                                             \
+        x = CLDHASHRT_H_MUL(TYPE, x, (TYPE)((x ^ (TYPE)3U) | (TYPE)1U));     \
+        x ^= (TYPE)(x >> quarter);                                          \
+        x = CLDHASHRT_H_MUL(TYPE, x, (TYPE)((x ^ (TYPE)5U) | (TYPE)1U));     \
+        x ^= (TYPE)(x >> half);                                             \
+        return x;                                                           \
+    }                                                                       \
+                                                                            \
+    static inline TYPE CLDHASHRT_H_JOIN(cldhash_rotl, SFX)(TYPE value)       \
+    {                                                                       \
+        const unsigned bits = (unsigned)(sizeof(TYPE) * 8U);                \
+        const unsigned shift = bits / 4U + 1U;                              \
+        const uint64_t wide = (uint64_t)value;                              \
+        return (TYPE)((wide << shift) | (wide >> (bits - shift)));          \
+    }                                                                       \
+                                                                            \
+    static inline TYPE CLDHASHRT_H_JOIN(cldhash_vec4_len, SFX)(              \
+        TYPE dx, TYPE dy, TYPE dz, TYPE dw)                                 \
+    {                                                                       \
+        const unsigned W = (unsigned)(sizeof(TYPE) * 8U);                   \
+        const unsigned H = W / 2U;                                          \
+        const unsigned S0 = H - 3U;                                         \
+        const unsigned S1 = H - 1U;                                         \
+        const unsigned S2 = H + 1U;                                         \
+        const unsigned S3 = H + 3U;                                         \
+        const TYPE c5 = (TYPE)5U;                                           \
+                                                                            \
+        dx = (TYPE)(dx + (CLDHASHRT_H_MUL(TYPE, dx, dx) | c5));              \
+        dy = (TYPE)(dy + (CLDHASHRT_H_MUL(TYPE, dy, dy) | c5));              \
+        dz = (TYPE)(dz + (CLDHASHRT_H_MUL(TYPE, dz, dz) | c5));              \
+        dw = (TYPE)(dw + (CLDHASHRT_H_MUL(TYPE, dw, dw) | c5));              \
+                                                                            \
+        TYPE norm = (TYPE)(                                                 \
+            (dx ^ (dy >> S0)) +                                             \
+            (dy ^ (dz >> S1)) +                                             \
+            (dz ^ (dw >> S2)) +                                             \
+            (dw ^ (dx >> S3)));                                             \
+                                                                            \
+        return (TYPE)(norm ^ (norm >> H));                                  \
+    }
+
+CLDHASHRT_H_DEFINE_HELPERS(8, uint8_t)
+CLDHASHRT_H_DEFINE_HELPERS(16, uint16_t)
+CLDHASHRT_H_DEFINE_HELPERS(32, uint32_t)
+CLDHASHRT_H_DEFINE_HELPERS(64, uint64_t)
+
+#undef CLDHASHRT_H_DEFINE_HELPERS
 
 /* ------------------------------------------------------------------------- */
 /* Block layer - implemented per backend, dispatched at runtime.            */
@@ -566,7 +678,7 @@ static inline bool cldhash_make_fullstring(
         size_t layer,                                                       \
         CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) result)                     \
     {                                                                       \
-        if (!data || size == 0U || !result)                                 \
+        if (!data || !result)                                              \
             return 0U;                                                      \
                                                                             \
         const size_t OutWords = CLDHASHRT_H_HASH_BYTES / sizeof(TYPE);        \
@@ -580,6 +692,7 @@ static inline bool cldhash_make_fullstring(
                                                                             \
         for (;;) {                                                          \
             const size_t block_count =                                     \
+                size == 0U ? 1U :                                          \
                 size / CLDHASHRT_H_BLOCK_SIZE +                              \
                 (size % CLDHASHRT_H_BLOCK_SIZE != 0U);                       \
                                                                             \
@@ -652,7 +765,7 @@ static inline bool cldhash_make_fullstring(
         size_t count,                                                       \
         CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) result)                     \
     {                                                                       \
-        if (!data || count == 0U || !result)                                \
+        if (!data || !result)                                              \
             return 0U;                                                      \
         return CLDHASHRT_H_JOIN(cldhash_hash_next, SFX)(data, count, 0U, result); \
     }                                                                       \
@@ -662,7 +775,7 @@ static inline bool cldhash_make_fullstring(
         size_t count,                                                       \
         CLDHASHRT_H_JOIN(CLDHashResult, SFX)* result)                         \
     {                                                                       \
-        if (!data || count == 0U || !result)                                \
+        if (!data || !result)                                              \
             return false;                                                   \
                                                                             \
         CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) hash = { 0 };               \
@@ -695,7 +808,9 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
         const size_t chars_per_word = sizeof(TYPE) * 2U;                    \
                                                                             \
         for (size_t i = 0; i < words; ++i) {                                \
-            TYPE value = hash[i];                                           \
+        TYPE value = CLDHASHRT_H_JOIN(cldhash_load, SFX)(                \
+            (const unsigned char*)(const void*)hash +                   \
+            i * sizeof(TYPE));                                       \
             for (size_t j = chars_per_word; j > 0U; --j) {                  \
                 out[i * chars_per_word + j - 1U] =                          \
                     hex_chars[value & (TYPE)0x0FU];                         \
@@ -710,7 +825,7 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
         if (!out || out_size < CLDHASHRT_H_HASH_BYTES * 2U + 1U)              \
             return false;                                                   \
         out[0] = '\0';                                                      \
-        if (!data || count == 0U)                                           \
+        if (!data)                                                          \
             return false;                                                   \
                                                                             \
         CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) hash = { 0 };               \
@@ -731,7 +846,7 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
         if (!out || out_size == 0U)                                         \
             return false;                                                   \
         out[0] = '\0';                                                      \
-        if (!data || count == 0U)                                           \
+        if (!data)                                                          \
             return false;                                                   \
                                                                             \
         CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) hash = { 0 };               \
@@ -921,7 +1036,7 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
         const void* data,                                                   \
         size_t byte_len)                                                    \
     {                                                                       \
-        if (!st || (!data && byte_len != 0U) ||                             \
+        if (!st || !data ||                                                  \
             st->failed || st->finalized)                                    \
             return false;                                                   \
         if (byte_len == 0U)                                                 \
@@ -953,9 +1068,8 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
                 return false;                                               \
             }                                                               \
                                                                             \
-            cldhash_memcpy(                                                 \
-                &st->batch_buf[st->batch_count],                            \
-                st->byte_tail, sizeof(TYPE));                               \
+            st->batch_buf[st->batch_count] =                                \
+                CLDHASHRT_H_JOIN(cldhash_load_le, SFX)(st->byte_tail);   \
             ++st->batch_count;                                              \
             st->tail_bytes = 0U;                                            \
                                                                             \
@@ -985,8 +1099,13 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
                 full_words < available ? full_words : available;           \
             const size_t take_bytes = take_words * sizeof(TYPE);            \
                                                                             \
-            cldhash_memcpy(                                                 \
-                &st->batch_buf[st->batch_count], src, take_bytes);          \
+            {                                                               \
+                size_t wi;                                                  \
+                for (wi = 0; wi < take_words; ++wi)                         \
+                    st->batch_buf[st->batch_count + wi] =                   \
+                        CLDHASHRT_H_JOIN(cldhash_load_le, SFX)(                \
+                            src + wi * sizeof(TYPE));                       \
+            }                                                               \
             st->batch_count += take_words;                                  \
             src += take_bytes;                                              \
             full_words -= take_words;                                       \
@@ -1021,8 +1140,6 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
             return st->final_layers;                                        \
         }                                                                   \
                                                                             \
-        if (!st->has_data)                                                  \
-            return 0U;                                                      \
                                                                             \
         const size_t OutWords = CLDHASHRT_H_HASH_BYTES / sizeof(TYPE);        \
         size_t pad_bytes = 0U;                                              \
@@ -1038,9 +1155,8 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
             pad_bytes = sizeof(TYPE) - st->tail_bytes;                     \
             cldhash_memset(                                                 \
                 st->byte_tail + st->tail_bytes, 0, pad_bytes);              \
-            cldhash_memcpy(                                                 \
-                &st->batch_buf[st->batch_count],                            \
-                st->byte_tail, sizeof(TYPE));                               \
+            st->batch_buf[st->batch_count] =                                \
+                CLDHASHRT_H_JOIN(cldhash_load_le, SFX)(st->byte_tail);   \
             ++st->batch_count;                                              \
             st->tail_bytes = 0U;                                            \
         }                                                                   \
@@ -1055,6 +1171,29 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
         if (!st->scratch) {                                                 \
             st->failed = true;                                              \
             return 0U;                                                      \
+        }                                                                   \
+        if (!st->has_data) {                                                \
+            /* Empty message (no nonzero-length update was fed): hash one  \
+             * zero-length block. src is never dereferenced for n == 0. */  \
+            CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) block_result = { 0 };  \
+            const TYPE* dummy_src =                                        \
+                (const TYPE*)(const void*)st->byte_tail;                    \
+            if (!CLDHASHRT_H_JOIN(cldhash_init_block, SFX)(                  \
+                    st->scratch, 0U, 0U, 0U, 0U) ||                         \
+                !CLDHASHRT_H_JOIN(cldhash_process_block, SFX)(               \
+                    st->scratch, dummy_src, 0U, block_result)) {            \
+                st->failed = true;                                          \
+                return 0U;                                                  \
+            }                                                               \
+            cldhash_memcpy(                                                 \
+                st->final_hash, block_result, CLDHASHRT_H_HASH_BYTES);       \
+            st->final_layers = 1U;                                          \
+            st->finalized = true;                                           \
+            if (result != st->final_hash) {                                 \
+                cldhash_memcpy(                                             \
+                    result, st->final_hash, CLDHASHRT_H_HASH_BYTES);         \
+            }                                                               \
+            return 1U;                                                      \
         }                                                                   \
                                                                             \
         for (size_t layer = 1U; layer < CLDHASHRT_H_MAX_LAYERS; ++layer) {    \
@@ -1138,11 +1277,12 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
 #ifdef __cplusplus
 
 /*
- * The strongly-typed C++ layer needs C++20 <concepts>/<string> and a
- * hosted standard library; freestanding or pre-C++20 builds use the
- * extern "C" API instead.
+ * The strongly-typed C++ template layer needs <type_traits> and a hosted
+ * standard library (both wired in the include block above); freestanding
+ * builds keep only the extern "C" API. C++17 compiles the same templates
+ * with plain `typename` parameters; C++20 adds the concept form.
  */
-#if __cplusplus >= 202002L && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
+#if CLDHASHRT_H_HOSTED_CXX
 
     template <typename Ty>
 inline constexpr bool cldhash_is_supported_v =
@@ -1151,8 +1291,19 @@ std::is_integral_v<Ty> &&
 (sizeof(Ty) == 1U || sizeof(Ty) == 2U ||
     sizeof(Ty) == 4U || sizeof(Ty) == 8U);
 
+#if __cplusplus >= 202002L
 template <typename Ty>
 concept CLDHashIntType = cldhash_is_supported_v<Ty>;
+
+#define CLDHASHRT_H_TEMPLATE_TY       template <CLDHashIntType Ty>
+#define CLDHASHRT_H_TEMPLATE_TY_DEFAULT \
+    template <CLDHashIntType Ty = uintptr_t>
+#else
+/* Pre-C++20: same templates without the (C++20-only) concept syntax. */
+#define CLDHASHRT_H_TEMPLATE_TY       template <typename Ty>
+#define CLDHASHRT_H_TEMPLATE_TY_DEFAULT \
+    template <typename Ty = uintptr_t>
+#endif
 
 template <size_t Size>
 struct cldhash_uint_by_size;
@@ -1169,7 +1320,7 @@ struct cldhash_uint_by_size<4> { using type = uint32_t; };
 template <>
 struct cldhash_uint_by_size<8> { using type = uint64_t; };
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 using cldhash_uint_t = typename cldhash_uint_by_size<sizeof(Ty)>::type;
 
 template <size_t Size>
@@ -1203,23 +1354,23 @@ struct cldhash_types_by_size<8> {
     using stream = CLDHashStream64;
 };
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 using CLDHashBlockResult =
 cldhash_uint_t<Ty>[CLDHASHRT_H_HASH_BYTES / sizeof(cldhash_uint_t<Ty>)];
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 using CLDHashBlock =
 typename cldhash_types_by_size<sizeof(cldhash_uint_t<Ty>)>::block;
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 using CLDHashResult =
 typename cldhash_types_by_size<sizeof(cldhash_uint_t<Ty>)>::result;
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 using CLDHashStream =
 typename cldhash_types_by_size<sizeof(cldhash_uint_t<Ty>)>::stream;
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline cldhash_uint_t<Ty> cldhash_rotl(cldhash_uint_t<Ty> value) noexcept
 {
     using UTy = cldhash_uint_t<Ty>;
@@ -1234,7 +1385,7 @@ inline cldhash_uint_t<Ty> cldhash_rotl(cldhash_uint_t<Ty> value) noexcept
         return cldhash_rotl64(value);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline cldhash_uint_t<Ty> cldhash_vec4_len(
     cldhash_uint_t<Ty> dx,
     cldhash_uint_t<Ty> dy,
@@ -1253,7 +1404,7 @@ inline cldhash_uint_t<Ty> cldhash_vec4_len(
         return cldhash_vec4_len64(dx, dy, dz, dw);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline CLDHashBlock<Ty>* cldhash_gen_first_block()
 {
     if constexpr (sizeof(cldhash_uint_t<Ty>) == 1U)
@@ -1266,7 +1417,7 @@ inline CLDHashBlock<Ty>* cldhash_gen_first_block()
         return cldhash_gen_first_block64();
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline void cldhash_free_block(CLDHashBlock<Ty>* blk)
 {
     if constexpr (sizeof(cldhash_uint_t<Ty>) == 1U)
@@ -1279,7 +1430,7 @@ inline void cldhash_free_block(CLDHashBlock<Ty>* blk)
         cldhash_free_block64(blk);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_init_block(
     CLDHashBlock<Ty>* blk,
     size_t n,
@@ -1297,7 +1448,7 @@ inline bool cldhash_init_block(
         return cldhash_init_block64(blk, n, block_index, layer, pad_bytes);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_gen_next_block(
     CLDHashBlock<Ty>* prev,
     const Ty* block,
@@ -1316,7 +1467,7 @@ inline bool cldhash_gen_next_block(
         return cldhash_gen_next_block64(prev, src, n);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_crypt_block(
     CLDHashBlock<Ty>* blk,
     const Ty* src,
@@ -1335,7 +1486,7 @@ inline bool cldhash_crypt_block(
         return cldhash_crypt_block64(blk, words, n);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_compress_block(
     const CLDHashBlock<Ty>* blk,
     CLDHashBlockResult<Ty> out)
@@ -1352,7 +1503,7 @@ inline bool cldhash_compress_block(
         return cldhash_compress_block64(blk, out);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline size_t cldhash_hash_next(
     const Ty* data,
     size_t count,
@@ -1372,7 +1523,7 @@ inline size_t cldhash_hash_next(
         return cldhash_hash_next64(words, count, layer, result);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline size_t cldhash_hash_raw(
     const Ty* data,
     size_t count,
@@ -1391,7 +1542,7 @@ inline size_t cldhash_hash_raw(
         return cldhash_hash_raw64(words, count, result);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline bool cldhash_hash_struct(
     const Ty* data,
     size_t count,
@@ -1410,7 +1561,7 @@ inline bool cldhash_hash_struct(
         return cldhash_hash_struct64(words, count, result);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline CLDHashStream<Ty>* cldhash_stream_create()
 {
     if constexpr (sizeof(cldhash_uint_t<Ty>) == 1U)
@@ -1423,7 +1574,7 @@ inline CLDHashStream<Ty>* cldhash_stream_create()
         return cldhash_stream_create64();
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline void cldhash_stream_free(CLDHashStream<Ty>* st)
 {
     if constexpr (sizeof(cldhash_uint_t<Ty>) == 1U)
@@ -1436,7 +1587,7 @@ inline void cldhash_stream_free(CLDHashStream<Ty>* st)
         cldhash_stream_free64(st);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_stream_update_bytes(
     CLDHashStream<Ty>* st,
     const void* data,
@@ -1452,7 +1603,7 @@ inline bool cldhash_stream_update_bytes(
         return cldhash_stream_update_bytes64(st, data, byte_len);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_stream_flush_batch(
     CLDHashStream<Ty>* st,
     size_t last_pad_bytes = 0U)
@@ -1467,7 +1618,7 @@ inline bool cldhash_stream_flush_batch(
         return cldhash_stream_flush_batch64(st, last_pad_bytes);
 }
 
-template <CLDHashIntType Ty>
+CLDHASHRT_H_TEMPLATE_TY
 inline size_t cldhash_stream_finalize(
     CLDHashStream<Ty>* st,
     CLDHashBlockResult<Ty> result)
@@ -1484,7 +1635,8 @@ inline size_t cldhash_stream_finalize(
         return cldhash_stream_finalize64(st, result);
 }
 
-template <CLDHashIntType Ty = uintptr_t>
+#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline std::string cldhash_hash_string(const Ty* data, size_t count)
 {
     using UTy = cldhash_uint_t<Ty>;
@@ -1506,8 +1658,10 @@ inline std::string cldhash_hash_string(const Ty* data, size_t count)
 
     return ok ? std::string(out) : std::string();
 }
+#endif /* CLDHASHRT_H_HAVE_STD_STRING */
 
-template <CLDHashIntType Ty = uintptr_t>
+#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline std::string cldhash_hash_fullstring(const Ty* data, size_t count)
 {
     using UTy = cldhash_uint_t<Ty>;
@@ -1529,8 +1683,10 @@ inline std::string cldhash_hash_fullstring(const Ty* data, size_t count)
 
     return ok ? std::string(out) : std::string();
 }
+#endif /* CLDHASHRT_H_HAVE_STD_STRING */
 
-template <CLDHashIntType Ty>
+#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+CLDHASHRT_H_TEMPLATE_TY
 inline std::string cldhash_stream_fullstring(CLDHashStream<Ty>* st)
 {
     char out[CLDHASHRT_H_FULLSTRING_CAP];
@@ -1547,69 +1703,12 @@ inline std::string cldhash_stream_fullstring(CLDHashStream<Ty>* st)
 
     return ok ? std::string(out) : std::string();
 }
+#endif /* CLDHASHRT_H_HAVE_STD_STRING */
 
-#define CLDHASHRT_H_DEFINE_CPP_OVERLOADS(SFX, TYPE)                           \
-    inline bool cldhash_init_block(                                         \
-        CLDHASHRT_H_JOIN(CLDHashBlock, SFX)* blk,                             \
-        size_t n, size_t block_index, size_t layer,                         \
-        size_t pad_bytes = 0U)                                              \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_init_block, SFX)(                     \
-            blk, n, block_index, layer, pad_bytes);                         \
-    }                                                                       \
-    inline bool cldhash_crypt_block(                                        \
-        CLDHASHRT_H_JOIN(CLDHashBlock, SFX)* blk,                             \
-        const TYPE* src, size_t n)                                          \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_crypt_block, SFX)(blk, src, n);       \
-    }                                                                       \
-    inline bool cldhash_compress_block(                                     \
-        const CLDHASHRT_H_JOIN(CLDHashBlock, SFX)* blk,                      \
-        CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) out)                       \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_compress_block, SFX)(blk, out);       \
-    }                                                                       \
-    inline void cldhash_free_block(                                         \
-        CLDHASHRT_H_JOIN(CLDHashBlock, SFX)* blk)                            \
-    {                                                                       \
-        CLDHASHRT_H_JOIN(cldhash_free_block, SFX)(blk);                      \
-    }                                                                       \
-    inline bool cldhash_stream_update_bytes(                                \
-        CLDHASHRT_H_JOIN(CLDHashStream, SFX)* st,                             \
-        const void* data, size_t byte_len)                                  \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_stream_update_bytes, SFX)(            \
-            st, data, byte_len);                                            \
-    }                                                                       \
-    inline bool cldhash_stream_flush_batch(                                 \
-        CLDHASHRT_H_JOIN(CLDHashStream, SFX)* st,                             \
-        size_t pad_bytes = 0U)                                              \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_stream_flush_batch, SFX)(st, pad_bytes); \
-    }                                                                       \
-    inline size_t cldhash_stream_finalize(                                  \
-        CLDHASHRT_H_JOIN(CLDHashStream, SFX)* st,                             \
-        CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX) result)                     \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_stream_finalize, SFX)(st, result);    \
-    }                                                                       \
-    inline void cldhash_stream_free(                                        \
-        CLDHASHRT_H_JOIN(CLDHashStream, SFX)* st)                            \
-    {                                                                       \
-        CLDHASHRT_H_JOIN(cldhash_stream_free, SFX)(st);                      \
-    }                                                                       \
-    inline std::string cldhash_stream_fullstring(                           \
-        CLDHASHRT_H_JOIN(CLDHashStream, SFX)* st)                            \
-    {                                                                       \
-        return CLDHASHRT_H_JOIN(cldhash_stream_fullstring, SFX)(              \
-            st, (char[CLDHASHRT_H_FULLSTRING_CAP]){ 0 },                     \
-            CLDHASHRT_H_FULLSTRING_CAP)                                       \
-            ? std::string() : std::string();                               \
-    }
+#undef CLDHASHRT_H_TEMPLATE_TY
+#undef CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 
-#undef CLDHASHRT_H_DEFINE_CPP_OVERLOADS
-
-#endif /* C++20 template layer */
+#endif /* hosted C++ template layer */
 
 #endif /* __cplusplus */
 
@@ -1721,5 +1820,8 @@ inline std::string cldhash_stream_fullstring(CLDHashStream<Ty>* st)
 #undef CLDHASHRT_H_JOIN_I
 #undef CLDHASHRT_H_CALL_DIFFV2
 #undef CLDHASHRT_H_CALL_DIFFV3
+
+#undef CLDHASHRT_H_HAVE_STD_STRING
+#undef CLDHASHRT_H_HOSTED_CXX
 
 #endif /* CLDHASHRT_H_ */

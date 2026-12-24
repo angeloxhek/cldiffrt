@@ -19,8 +19,11 @@
  *
  * Mathematical guarantees:
  *   Formulas, rounds, shift distances and constants are byte-for-byte the
- *   original cldiff.h code - only the exported symbol names differ. Every
- *   backend therefore produces bit-identical streams.
+ *   original cldiff.h code (including the upstream P1-P8 changeset: the
+ *   uint16-safe CLDIFF_H_MUL wrapping multiply and the fixed 16-lane
+ *   cldiffv2_fast*_fixed16 kernels used by the cldhash keystream) - only
+ *   the exported symbol names differ. Every backend therefore produces
+ *   bit-identical streams.
  *
  * Compilation requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
@@ -44,6 +47,12 @@
 #define CLDIFFRT_FN_I(BASE, WIDTH, BACKEND) cldiffrt_##BACKEND##_##BASE##WIDTH
 #define CLDIFFRT_FN_X(BASE, WIDTH, BACKEND) CLDIFFRT_FN_I(BASE, WIDTH, BACKEND)
 #define CLDIFFRT_FN(BASE, WIDTH) CLDIFFRT_FN_X(BASE, WIDTH, CLDIFFRT_BACKEND)
+/* Backend-prefixed v2 kernel name with lane-variant suffix:
+ *   cldiffrt_<backend>_cldiffv2_fast<width>            (VSUFFIX empty)
+ *   cldiffrt_<backend>_cldiffv2_fast<width>_fixed16    (canonical 16 lanes) */
+#define CLDIFFRT_FN_V2_I(SUFFIX, VSUFFIX, BACKEND) cldiffrt_##BACKEND##_cldiffv2_fast##SUFFIX##VSUFFIX
+#define CLDIFFRT_FN_V2_X(SUFFIX, VSUFFIX, BACKEND) CLDIFFRT_FN_V2_I(SUFFIX, VSUFFIX, BACKEND)
+#define CLDIFFRT_FN_V2(SUFFIX, VSUFFIX) CLDIFFRT_FN_V2_X(SUFFIX, VSUFFIX, CLDIFFRT_BACKEND)
 
 
 #ifdef CLDIFF_H_NORESTRICT
@@ -121,6 +130,11 @@
 
 #define CLDIFF_H_ROTL_C(TYPE, VAL, S, BITS) \
     ((TYPE)((((TYPE)(VAL)) << (S)) | (((TYPE)(VAL)) >> ((BITS) - (S)))))
+/* Wrapping multiply with no signed-overflow UB: operands widen to uint64_t
+ * (exact for every width <= 64), the cast back keeps the low bits - the
+ * results are identical to the historical wrap-around multiplications.
+ * This is the upstream cldiff.h CLDIFF_H_MUL fix (bit-for-bit neutral). */
+#define CLDIFF_H_MUL(TYPE, A, B) ((TYPE)((uint64_t)(A) * (uint64_t)(B)))
 #define CLDIFF_H_ROTR_C(TYPE, VAL, S, BITS) \
     ((TYPE)((((TYPE)(VAL)) >> (S)) | (((TYPE)(VAL)) << ((BITS) - (S)))))
 
@@ -146,59 +160,15 @@
         t = (TYPE)(t ^ u); \
     } while (0)
 
-#define CLDIFF_DEFINE_FUNC(SUFFIX, TYPE, MASK) \
-    static CLDIFF_H_FORCEINLINE TYPE cldiff_rotr_##SUFFIX(TYPE val, unsigned int shift) { \
-        const unsigned int bits = sizeof(TYPE) * 8; \
-        shift &= (bits - 1); \
-        return (TYPE)((val >> shift) | (val << ((bits - shift) & (bits - 1)))); \
-    } \
-    static CLDIFF_H_FORCEINLINE TYPE cldiff_rotl_##SUFFIX(TYPE val, unsigned int shift) { \
-        const unsigned int bits = sizeof(TYPE) * 8; \
-        shift &= (bits - 1); \
-        return (TYPE)((val << shift) | (val >> ((bits - shift) & (bits - 1)))); \
-    } \
-    extern TYPE CLDIFFRT_FN(cldiff_fast, SUFFIX)(TYPE* CLDIFF_H_RESTRICT pp, TYPE* CLDIFF_H_RESTRICT gp) { \
-        const TYPE c0 = (TYPE)0; \
-        const TYPE c1 = (TYPE)1; \
-        const TYPE c2 = (TYPE)2; \
-        const TYPE c3 = (TYPE)3; \
-        const TYPE c5 = (TYPE)5; \
-        const TYPE low_mask = (TYPE)((TYPE)0xF & (TYPE)(MASK)); \
-        const unsigned int half_shift = (unsigned int)(((MASK) >> 1) + 1); \
-        const unsigned int shift_a = (unsigned int)(5 & (MASK)); \
-        const unsigned int shift_b = (unsigned int)(7 & (MASK)); \
-        TYPE p = (TYPE)(*pp + (((*pp) * (*pp)) | c5)); \
-        TYPE g = *gp; \
-        TYPE i = (TYPE)(p ^ g); \
-        TYPE j = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_b) ^ cldiff_rotr_##SUFFIX(g, shift_a)); \
-        TYPE k = (TYPE)(cldiff_rotl_##SUFFIX(p, (unsigned int)((p & low_mask) | c1)) + cldiff_rotl_##SUFFIX(g, (unsigned int)c3)); \
-        TYPE t = (TYPE)(((p ^ g) & low_mask) + c5); \
-        TYPE u = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_a) ^ cldiff_rotl_##SUFFIX(g, shift_b) ^ i); \
-        CLDIFF_STEP(SUFFIX, TYPE, MASK, j + k); \
-        CLDIFF_STEP(SUFFIX, TYPE, MASK, (t * t) + (j ^ p ^ u) - g); \
-        *pp = p; \
-        *gp = (TYPE)( \
-            cldiff_rotl_##SUFFIX( \
-                (TYPE)(cldiff_rotl_##SUFFIX(i, shift_a) ^ u ^ j), \
-                (unsigned int)((k >> shift_a) & (MASK)) \
-            ) ^ (cldiff_rotr_##SUFFIX(g, shift_b) + (p ^ k)) \
-        ); \
-        TYPE mask1 = (TYPE)(c0 - ((g >> shift_a) & c1)); \
-        TYPE m1 = (TYPE)((mask1 & ~p) | (~mask1 & (p - c1))); \
-        TYPE mask2 = (TYPE)(c0 - ((p >> shift_b) & c1)); \
-        TYPE m2 = (TYPE)((mask2 & ~g) | (~mask2 & (g - c1))); \
-        TYPE res = (TYPE)((u + j) ^ cldiff_rotr_##SUFFIX(i, (unsigned int)((p ^ k) & (MASK)))); \
-        res = (TYPE)(res ^ (res >> half_shift)); \
-        res = (TYPE)(res * (((m1 ^ m2 ^ k) ^ c2) | c1)); \
-        res = (TYPE)(res ^ (res >> shift_b)); \
-        res = (TYPE)(res ^ (res >> half_shift)); \
-        return res; \
-    } \
-    static CLDIFF_H_FORCEINLINE TYPE CLDIFFRT_FN(cldiff, SUFFIX)(TYPE* CLDIFF_H_RESTRICT pp, TYPE* CLDIFF_H_RESTRICT gp) { \
-        if (CLDIFF_H_UNLIKELY((!pp) | (!gp))) return (TYPE)0; \
-        return CLDIFFRT_FN(cldiff_fast, SUFFIX)(pp, gp); \
-    } \
-    extern void CLDIFFRT_FN(cldiffv2_fast, SUFFIX)( \
+/* cldiffv2 kernel with an explicit algorithmic lane count: LANES is part
+ * of the math (the feed-forward fold sums exactly LANES lane states), and
+ * VSUFFIX disambiguates the exported names - empty for the default
+ * 8-lane reference configuration, "_fixed16" for the fixed 16-lane
+ * canonical variant that the cldhash keystream uses (upstream cldiff.h
+ * P1: hash values must not depend on compile-time lane selection).
+ * The ISA flags of the translation unit only affect code generation. */
+#define CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, LANES, VSUFFIX) \
+    extern void CLDIFFRT_FN_V2(SUFFIX, VSUFFIX)( \
         TYPE* CLDIFF_H_RESTRICT pp, \
         TYPE* CLDIFF_H_RESTRICT gp, \
         TYPE* CLDIFF_H_RESTRICT wp, \
@@ -221,8 +191,8 @@
         TYPE g0 = *gp; \
         TYPE w0 = *wp; \
         TYPE x0 = *xp; \
-        TYPE p = (TYPE)(p0 + (((p0 * p0) | c5))); \
-        TYPE w = (TYPE)(w0 + (((w0 * w0) | c5))); \
+        TYPE p = (TYPE)(p0 + (CLDIFF_H_MUL(TYPE, p0, p0) | c5)); \
+        TYPE w = (TYPE)(w0 + (CLDIFF_H_MUL(TYPE, w0, w0) | c5)); \
         TYPE g = (TYPE)((g0 + ((p0 ^ x0) | c1)) ^ cldiff_rotl_##SUFFIX(w, shift_a) ^ c3); \
         TYPE x = (TYPE)((x0 + ((g0 ^ w0) | c5)) ^ cldiff_rotr_##SUFFIX(p, shift_b)); \
         TYPE i = (TYPE)((p ^ g) + (w ^ x)); \
@@ -231,36 +201,36 @@
         TYPE t = (TYPE)(((i ^ j) & low_mask) + c5); \
         TYPE u = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_a) ^ cldiff_rotl_##SUFFIX(g, shift_b) ^ cldiff_rotr_##SUFFIX(w, shift_c) ^ i); \
         CLDIFF_STEP(SUFFIX, TYPE, MASK, (j + k) ^ (w + x)); \
-        CLDIFF_STEP(SUFFIX, TYPE, MASK, (t * t) + (j ^ p ^ u) - (g ^ x)); \
+        CLDIFF_STEP(SUFFIX, TYPE, MASK, CLDIFF_H_MUL(TYPE, t, t) + (j ^ p ^ u) - (g ^ x)); \
         TYPE mix = (TYPE)((u + j) ^ cldiff_rotr_##SUFFIX(i, (unsigned int)((p ^ k ^ x) & (MASK)))); \
-        mix = (TYPE)((mix ^ (mix >> half_shift)) * (((i ^ j ^ w ^ g) ^ c2) | c1)); \
+        mix = CLDIFF_H_MUL(TYPE, (TYPE)(mix ^ (mix >> half_shift)), (TYPE)(((i ^ j ^ w ^ g) ^ c2) | c1)); \
         mix = (TYPE)(mix ^ (mix >> shift_b)); \
-        mix = (TYPE)((mix ^ (mix >> half_shift)) * (((k ^ u ^ p ^ x) ^ c2) | c1)); \
+        mix = CLDIFF_H_MUL(TYPE, (TYPE)(mix ^ (mix >> half_shift)), (TYPE)(((k ^ u ^ p ^ x) ^ c2) | c1)); \
         mix = (TYPE)(mix ^ (mix >> half_shift)); \
         TYPE i0 = (TYPE)(i ^ mix); \
         TYPE j0 = (TYPE)(j + cldiff_rotl_##SUFFIX(mix, q_shift)); \
         TYPE k0 = (TYPE)(k ^ cldiff_rotr_##SUFFIX(mix, shift_a)); \
         TYPE u0 = (TYPE)(u + cldiff_rotl_##SUFFIX((TYPE)(mix ^ t), shift_c)); \
-        CLDIFF_H_ALIGNED_V2 TYPE sp[CLDIFF_H_V2_LANES]; \
-        CLDIFF_H_ALIGNED_V2 TYPE sg[CLDIFF_H_V2_LANES]; \
-        CLDIFF_H_ALIGNED_V2 TYPE sw[CLDIFF_H_V2_LANES]; \
-        CLDIFF_H_ALIGNED_V2 TYPE sx[CLDIFF_H_V2_LANES]; \
+        CLDIFF_H_ALIGNED_V2 TYPE sp[LANES]; \
+        CLDIFF_H_ALIGNED_V2 TYPE sg[LANES]; \
+        CLDIFF_H_ALIGNED_V2 TYPE sw[LANES]; \
+        CLDIFF_H_ALIGNED_V2 TYPE sx[LANES]; \
         CLDIFF_H_SIMD_LOOP \
-        for (size_t l = 0; l < CLDIFF_H_V2_LANES; ++l) { \
+        for (size_t l = 0; l < LANES; ++l) { \
             unsigned int sa = (unsigned int)(((l * 7) + 1) & (MASK)); \
             unsigned int sb = (unsigned int)(((l * 5) + 3) & (MASK)); \
             TYPE lc = (TYPE)((l + 1) * c5); \
-            TYPE ml = (TYPE)(((i0 + lc) * ((j0 ^ lc) | c5)) ^ cldiff_rotl_##SUFFIX(k0, sa)); \
+            TYPE ml = (TYPE)(CLDIFF_H_MUL(TYPE, (TYPE)(i0 + lc), (TYPE)((j0 ^ lc) | c5)) ^ cldiff_rotl_##SUFFIX(k0, sa)); \
             ml = (TYPE)(ml ^ (ml >> half_shift)); \
             sp[l] = (TYPE)(i0 ^ ml ^ cldiff_rotr_##SUFFIX(u0, sb)); \
             sg[l] = (TYPE)(j0 + ml + cldiff_rotl_##SUFFIX(u0, sa)); \
             sw[l] = (TYPE)((k0 ^ cldiff_rotr_##SUFFIX(ml, sb)) + lc); \
             sx[l] = (TYPE)((u0 ^ ml) + cldiff_rotr_##SUFFIX(j0, sa) + lc); \
         } \
-        for (size_t blk = 0; blk < CLDIFF_H_V2_BLOCK_SIZE; blk += CLDIFF_H_V2_LANES) { \
+        for (size_t blk = 0; blk < CLDIFF_H_V2_BLOCK_SIZE; blk += LANES) { \
             TYPE* CLDIFF_H_RESTRICT dst = out_ptr + blk; \
             CLDIFF_H_SIMD_LOOP \
-            for (size_t l = 0; l < CLDIFF_H_V2_LANES; ++l) { \
+            for (size_t l = 0; l < LANES; ++l) { \
                 TYPE lp = sp[l]; \
                 TYPE lg = sg[l]; \
                 TYPE lw = sw[l]; \
@@ -285,7 +255,7 @@
             } \
         } \
         TYPE fp = i0, fg = j0, fw = k0, fx = u0; \
-        for (size_t l = 0; l < CLDIFF_H_V2_LANES; ++l) { \
+        for (size_t l = 0; l < LANES; ++l) { \
             fp = (TYPE)(fp ^ sp[l]); \
             fg = (TYPE)(fg + sg[l]); \
             fw = (TYPE)(fw ^ sw[l]); \
@@ -295,7 +265,61 @@
         *gp = (TYPE)(g + fg + cldiff_rotl_##SUFFIX(fw, shift_a)); \
         *wp = (TYPE)(w ^ fw ^ cldiff_rotl_##SUFFIX(fg, shift_c)); \
         *xp = (TYPE)(x + fx + cldiff_rotr_##SUFFIX(fp, shift_b)); \
+    }
+
+#define CLDIFF_DEFINE_FUNC(SUFFIX, TYPE, MASK) \
+    static CLDIFF_H_FORCEINLINE TYPE cldiff_rotr_##SUFFIX(TYPE val, unsigned int shift) { \
+        const unsigned int bits = sizeof(TYPE) * 8; \
+        shift &= (bits - 1); \
+        return (TYPE)((val >> shift) | (val << ((bits - shift) & (bits - 1)))); \
     } \
+    static CLDIFF_H_FORCEINLINE TYPE cldiff_rotl_##SUFFIX(TYPE val, unsigned int shift) { \
+        const unsigned int bits = sizeof(TYPE) * 8; \
+        shift &= (bits - 1); \
+        return (TYPE)((val << shift) | (val >> ((bits - shift) & (bits - 1)))); \
+    } \
+    extern TYPE CLDIFFRT_FN(cldiff_fast, SUFFIX)(TYPE* CLDIFF_H_RESTRICT pp, TYPE* CLDIFF_H_RESTRICT gp) { \
+        const TYPE c0 = (TYPE)0; \
+        const TYPE c1 = (TYPE)1; \
+        const TYPE c2 = (TYPE)2; \
+        const TYPE c3 = (TYPE)3; \
+        const TYPE c5 = (TYPE)5; \
+        const TYPE low_mask = (TYPE)((TYPE)0xF & (TYPE)(MASK)); \
+        const unsigned int half_shift = (unsigned int)(((MASK) >> 1) + 1); \
+        const unsigned int shift_a = (unsigned int)(5 & (MASK)); \
+        const unsigned int shift_b = (unsigned int)(7 & (MASK)); \
+        TYPE p = (TYPE)(*pp + (CLDIFF_H_MUL(TYPE, *pp, *pp) | c5)); \
+        TYPE g = *gp; \
+        TYPE i = (TYPE)(p ^ g); \
+        TYPE j = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_b) ^ cldiff_rotr_##SUFFIX(g, shift_a)); \
+        TYPE k = (TYPE)(cldiff_rotl_##SUFFIX(p, (unsigned int)((p & low_mask) | c1)) + cldiff_rotl_##SUFFIX(g, (unsigned int)c3)); \
+        TYPE t = (TYPE)(((p ^ g) & low_mask) + c5); \
+        TYPE u = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_a) ^ cldiff_rotl_##SUFFIX(g, shift_b) ^ i); \
+        CLDIFF_STEP(SUFFIX, TYPE, MASK, j + k); \
+        CLDIFF_STEP(SUFFIX, TYPE, MASK, CLDIFF_H_MUL(TYPE, t, t) + (j ^ p ^ u) - g); \
+        *pp = p; \
+        *gp = (TYPE)( \
+            cldiff_rotl_##SUFFIX( \
+                (TYPE)(cldiff_rotl_##SUFFIX(i, shift_a) ^ u ^ j), \
+                (unsigned int)((k >> shift_a) & (MASK)) \
+            ) ^ (cldiff_rotr_##SUFFIX(g, shift_b) + (p ^ k)) \
+        ); \
+        TYPE mask1 = (TYPE)(c0 - ((g >> shift_a) & c1)); \
+        TYPE m1 = (TYPE)((mask1 & ~p) | (~mask1 & (p - c1))); \
+        TYPE mask2 = (TYPE)(c0 - ((p >> shift_b) & c1)); \
+        TYPE m2 = (TYPE)((mask2 & ~g) | (~mask2 & (g - c1))); \
+        TYPE res = (TYPE)((u + j) ^ cldiff_rotr_##SUFFIX(i, (unsigned int)((p ^ k) & (MASK)))); \
+        res = (TYPE)(res ^ (res >> half_shift)); \
+        res = CLDIFF_H_MUL(TYPE, res, (TYPE)(((m1 ^ m2 ^ k) ^ c2) | c1)); \
+        res = (TYPE)(res ^ (res >> shift_b)); \
+        res = (TYPE)(res ^ (res >> half_shift)); \
+        return res; \
+    } \
+    static CLDIFF_H_FORCEINLINE TYPE CLDIFFRT_FN(cldiff, SUFFIX)(TYPE* CLDIFF_H_RESTRICT pp, TYPE* CLDIFF_H_RESTRICT gp) { \
+        if (CLDIFF_H_UNLIKELY((!pp) | (!gp))) return (TYPE)0; \
+        return CLDIFFRT_FN(cldiff_fast, SUFFIX)(pp, gp); \
+    } \
+    CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, CLDIFF_H_V2_LANES, ) \
     static CLDIFF_H_FORCEINLINE void CLDIFFRT_FN(cldiffv2, SUFFIX)( \
         TYPE* CLDIFF_H_RESTRICT pp, \
         TYPE* CLDIFF_H_RESTRICT gp, \
@@ -326,10 +350,10 @@
         TYPE g0 = *gp; \
         TYPE w0 = *wp; \
         TYPE x0 = *xp; \
-        TYPE s0 = (TYPE)(p0 + (((p0 * p0) | c5))); \
+        TYPE s0 = (TYPE)(p0 + (CLDIFF_H_MUL(TYPE, p0, p0) | c5)); \
         TYPE s1 = (TYPE)(g0 ^ cldiff_rotl_##SUFFIX(s0, shift_a) ^ c3); \
         TYPE s2 = (TYPE)(w0 + ((s1 ^ x0) | c1)); \
-        TYPE s3 = (TYPE)((x0 + ((s2 * s2) | c5)) ^ cldiff_rotr_##SUFFIX(p0, shift_b)); \
+        TYPE s3 = (TYPE)((x0 + (CLDIFF_H_MUL(TYPE, s2, s2) | c5)) ^ cldiff_rotr_##SUFFIX(p0, shift_b)); \
         for (size_t r = 1; r <= 5; ++r) { \
             TYPE rc = (TYPE)r; \
             s0 = (TYPE)(s0 + s1 + rc); \
@@ -344,9 +368,9 @@
             TYPE t1 = (TYPE)(s1 ^ ((~s2) & s3)); \
             TYPE t2 = (TYPE)(s2 ^ ((~s3) & s0)); \
             TYPE t3 = (TYPE)(s3 ^ ((~s0) & s1)); \
-            s0 = (TYPE)(t0 + (((t2 * t2) | c5))); \
+            s0 = (TYPE)(t0 + (CLDIFF_H_MUL(TYPE, t2, t2) | c5)); \
             s1 = (TYPE)(cldiff_rotl_##SUFFIX(t1, shift_c) ^ t3); \
-            s2 = (TYPE)(t2 + (((t0 * t0) | c1))); \
+            s2 = (TYPE)(t2 + (CLDIFF_H_MUL(TYPE, t0, t0) | c1)); \
             s3 = (TYPE)(cldiff_rotr_##SUFFIX(t3, shift_a) + t1); \
         } \
         *pp = (TYPE)(s0 ^ p0 ^ cldiff_rotr_##SUFFIX(s2, q_shift)); \
@@ -377,11 +401,21 @@ CLDIFF_DEFINE_FUNC(16, uint16_t, 15)
 CLDIFF_DEFINE_FUNC(32, uint32_t, 31)
 CLDIFF_DEFINE_FUNC(64, uint64_t, 63)
 
+/* Fixed 16-lane variants (algorithmic lane count pinned at 16): used by
+ * cldhash so its keystream - and therefore every digest - is identical in
+ * every backend and every compile-time SIMD configuration (P1). */
+CLDIFF_DEFINE_V2_FAST_FUNC(8, uint8_t, 7, 16, _fixed16)
+CLDIFF_DEFINE_V2_FAST_FUNC(16, uint16_t, 15, 16, _fixed16)
+CLDIFF_DEFINE_V2_FAST_FUNC(32, uint32_t, 31, 16, _fixed16)
+CLDIFF_DEFINE_V2_FAST_FUNC(64, uint64_t, 63, 16, _fixed16)
+
+#undef CLDIFF_DEFINE_V2_FAST_FUNC
 #undef CLDIFF_DEFINE_FUNC
 #undef CLDIFF_STEP
 #undef CLDIFF_H_ALIGNED_V2
 #undef CLDIFF_H_ROTL_C
 #undef CLDIFF_H_ROTR_C
+#undef CLDIFF_H_MUL
 #undef CLDIFF_H_SIMD_LOOP
 #undef CLDIFF_H_V2_ALIGN
 #undef CLDIFF_H_V2_LANES
@@ -394,4 +428,7 @@ CLDIFF_DEFINE_FUNC(64, uint64_t, 63)
 #undef CLDIFF_H_RESTRICT
 #undef CLDIFFRT_FN
 #undef CLDIFFRT_FN_X
+#undef CLDIFFRT_FN_V2
+#undef CLDIFFRT_FN_V2_X
+#undef CLDIFFRT_FN_V2_I
 #undef CLDIFFRT_FN_I

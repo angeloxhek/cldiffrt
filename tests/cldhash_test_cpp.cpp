@@ -1,164 +1,285 @@
 /*
- * CLDiffRT test - cldhash family self-check in C++20.
+ * cldhash test suite (C++17 / C++20).
  *
- * Purpose:
- *   Exercises the cldhashrt C++ surface (the CLDHashIntType concept,
- *   std::string helpers, template overloads) end to end, verifies the
- *   reference digest vectors captured from the original single-header
- *   cldhash, and re-runs everything under each runtime backend to prove
- *   the dispatcher never changes a single digest byte. Mirrors
- *   tests/cldhash_test_c11.c so the C and C++ APIs stay in lockstep.
- *
- * Role in the cldiffrt test suite:
- *   C++ coverage of cldhashrt.h (extern "C" core + hosted C++20
- *   templates) + backend-equivalence guard for the hash family.
- *
- * Requirements:
- *   - C++20 compiler, links against the cldiffrt/cldhashrt units.
- *
- * Compatibility:
- *   - C++ only (validates the template layer as seen from C++ code).
+ * Exercises the templated API (cldhash_hash_raw<Ty>, cldhash_hash_string<Ty>,
+ * CLDHashStream<Ty>, ...), cross-checks it against the suffixed C
+ * functions, and repeats the key property checks of the C11 suite:
+ * determinism, empty-input handling, byte-stream == one-shot equivalence
+ * with irregular chunking from an unaligned source, and avalanche
+ * statistics for the 64-bit variant. Reference vectors are checked in
+ * all SIMD configurations (canonical 16 lanes, P1; AUDIT.md F1).
  */
-
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if defined(__STDC_HOSTED__) && __STDC_HOSTED__
 #include <string>
-#include <type_traits>
+#define CPP_TEST_HAVE_STD_STRING 1
+#else
+#define CPP_TEST_HAVE_STD_STRING 0
+#endif
 
 #include "cldhashrt.h"
+#include "cldiffrt.h"
 
-static const char* REF_RAW64 =
-    "94051c03fbee6e5948ef0988e144041905cad053adf9d3f88d10480703273879";
-static const char* REF_RAW8 =
-    "e0d3a61a4d89df407be97160b1ac96718530b1d995da2bcb01f77506bd81ea4c";
-static const char* REF_STRING64 =
-    "596eeefb031c0594190444e18809ef48f8d3f9ad53d0ca05793827030748108d";
-static const char* REF_FULLSTRING64 =
-    "CLDH1/64/2/596eeefb031c0594190444e18809ef48f8d3f9ad53d0ca05793827030748108d";
-
+static int g_checks = 0;
 static int g_failures = 0;
 
-static void expect_eq(const char* what, const std::string& got, const std::string& want) {
-    if (got != want) {
-        std::printf("  [FAIL] %s\n        got  %s\n        want %s\n",
-                    what, got.c_str(), want.c_str());
-        ++g_failures;
-    } else {
-        std::printf("  [OK]   %s\n", what);
+#define CHECK(cond, ...) do { \
+        ++g_checks; \
+        if (!(cond)) { \
+            ++g_failures; \
+            std::printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            std::printf(__VA_ARGS__); \
+            std::printf("\n"); \
+        } \
+    } while (0)
+
+static uint64_t g_rng = 0x243F6A8885A308D3ULL;
+static uint64_t rng_next(void)
+{
+    uint64_t x = g_rng;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    g_rng = x;
+    return x * 0x2545F4914F6CDD1DULL;
+}
+
+static unsigned hamming32(const unsigned char* a, const unsigned char* b)
+{
+    unsigned n = 0;
+    for (int i = 0; i < 32; ++i) {
+        unsigned d = (unsigned)(a[i] ^ b[i]);
+        while (d) { n += d & 1U; d >>= 1; }
+    }
+    return n;
+}
+
+static uint32_t pat32(size_t i) { return (uint32_t)i * 2654435761u + 97u; }
+
+static void test_vectors()
+{
+    static const uint64_t four[4] = {
+        0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL,
+        0x0F1E2D3C4B5A6978ULL, 0x8796A5B4C3D2E1F0ULL
+    };
+    static const uint64_t zero64[1] = { 0 };
+    uint64_t h[4];
+    char hexbuf[CLDHASHRT_H_HASH_BYTES * 2U + 1U];
+
+    CHECK(cldhash_hash_raw<uint64_t>(four, 4, h) == 1U, "cpp u64 4w layers==1");
+    CHECK(cldhash_hash_string64(four, 4, hexbuf, sizeof hexbuf) &&
+          std::strcmp(hexbuf,
+              "bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212") == 0,
+          "cpp u64 4w vector (suffixed string API): %s", hexbuf);
+    CHECK(cldhash_hash_string64(zero64, 1, hexbuf, sizeof hexbuf) &&
+          std::strcmp(hexbuf,
+              "79c46302f216b93c0955f7220a1116a5a066e17ec157e39b6a30269c76648a4f") == 0,
+          "cpp u64 [0] vector: %s", hexbuf);
+
+    /* uint8_t bytes through the template (reinterpreted as uint8_t). */
+    CHECK(cldhash_hash_string8((const uint8_t*)"abc", 3, hexbuf, sizeof hexbuf) &&
+          std::strcmp(hexbuf,
+              "2d0aaa8d787de1a7b03bba6b4f2aef2f7c19dcf283d51b661448657b21b77459") == 0,
+          "cpp u8 abc vector: %s", hexbuf);
+
+#if CPP_TEST_HAVE_STD_STRING
+    {
+        const std::string hex = cldhash_hash_string<uint64_t>(four, 4);
+        CHECK(hex == "bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212",
+              "cpp std::string u64 4w vector: %s", hex.c_str());
+        const std::string full = cldhash_hash_fullstring<uint64_t>(four, 4);
+        CHECK(full == "CLDH1/64/1/bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212",
+              "cpp fullstring u64 4w: %s", full.c_str());
+        const std::string hex8 = cldhash_hash_string<uint8_t>(
+            reinterpret_cast<const uint8_t*>("abc"), 3);
+        CHECK(hex8 == "2d0aaa8d787de1a7b03bba6b4f2aef2f7c19dcf283d51b661448657b21b77459",
+              "cpp std::string u8 abc vector: %s", hex8.c_str());
+    }
+#endif
+
+    /* struct form through the template alias */
+    {
+        CLDHashResult<uint64_t> res;
+        CHECK(cldhash_hash_struct<uint64_t>(four, 4, &res), "cpp struct ok");
+        CHECK(res.magic == CLDHASHRT_H_MAGIC && res.version == 1U &&
+              res.bits == 64U && res.layers == 1U, "cpp struct fields");
+        CHECK(std::memcmp(res.hash, h, CLDHASHRT_H_HASH_BYTES) == 0,
+              "cpp struct hash == template raw hash");
     }
 }
 
-static void* test_malloc(std::size_t n) { return std::malloc(n); }
-static void test_free(void* p) { std::free(p); }
+static void test_template_vs_suffixed_and_stream()
+{
+    static uint32_t w32[600];
+    for (size_t i = 0; i < 600; ++i) w32[i] = pat32(i);
 
-static std::string hex_of(const uint8_t* bytes, std::size_t n) {
-    static const char c[] = "0123456789abcdef";
-    std::string out(n * 2, '0');
-    for (std::size_t i = 0; i < n; ++i) {
-        out[i * 2]     = c[bytes[i] >> 4];
-        out[i * 2 + 1] = c[bytes[i] & 0x0F];
-    }
-    return out;
-}
-
-/* Template helpers exercising the C++20 concept-bound API. */
-template <CLDHashIntType Ty>
-static std::string hash_string_typed(const Ty* data, std::size_t count) {
-    return cldhash_hash_string(data, count);
-}
-
-template <CLDHashIntType Ty>
-static std::size_t hash_raw_typed(const Ty* data, std::size_t count,
-                                  CLDHashBlockResult<Ty> out) {
-    return cldhash_hash_raw(data, count, out);
-}
-
-static void run_suite(cldiffrt_backend_t be) {
-    const char* name = cldhashrt_backend_name(be);
-    std::printf("backend '%s':\n", name);
-
-    if (cldhashrt_set_backend(be) != 0) {
-        std::printf("  [FAIL] cldhashrt_set_backend\n");
-        ++g_failures;
-        return;
+    const size_t counts[] = { 1, 3, 512, 513 };
+    for (size_t t = 0; t < sizeof counts / sizeof counts[0]; ++t) {
+        const size_t c = counts[t];
+        uint32_t ht[8], hs[8];
+        const size_t lt = cldhash_hash_raw<uint32_t>(w32, c, ht);
+        const size_t ls = cldhash_hash_raw32(w32, c, hs);
+        CHECK(lt != 0U && lt == ls &&
+              std::memcmp(ht, hs, CLDHASHRT_H_HASH_BYTES) == 0,
+              "cpp template == suffixed u32 words=%zu", c);
     }
 
-    static uint8_t data8[1000];
-    static uint64_t data64[4096];
-    for (int i = 0; i < 1000; ++i) data8[i] = static_cast<uint8_t>(i * 7 + 3);
-    for (int i = 0; i < 4096; ++i)
-        data64[i] = 0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(i + 1);
-
-    CLDHashBlockResult8 r8{};
-    if (hash_raw_typed(data8, 1000, r8) == 0) {
-        std::printf("  [FAIL] hash_raw<uint8_t>\n");
-        ++g_failures;
-    } else {
-        expect_eq("hash_raw<uint8_t> vector", hex_of(reinterpret_cast<const uint8_t*>(r8), 32), REF_RAW8);
-    }
-
-    CLDHashBlockResult64 r64{};
-    hash_raw_typed(data64, 4096, r64);
-    expect_eq("hash_raw<uint64_t> vector", hex_of(reinterpret_cast<const uint8_t*>(r64), 32), REF_RAW64);
-
-    /* std::string helper from the template layer */
-    std::string s = hash_string_typed(data64, 4096);
-    expect_eq("cldhash_hash_string<uint64_t>", s, REF_STRING64);
-
-    std::string full = cldhash_hash_fullstring(data64, 4096);
-    expect_eq("cldhash_hash_fullstring<uint64_t>", full, REF_FULLSTRING64);
-
-    /* stream API */
-    CLDHashStream64* st = cldhash_stream_create64();
-    if (!st) {
-        std::printf("  [FAIL] stream_create64\n");
-        ++g_failures;
-    } else {
-        cldhash_stream_update_bytes64(st, reinterpret_cast<const uint8_t*>(data64),
-                                      sizeof data64);
-        CLDHashBlockResult64 sr{};
-        std::size_t layers = cldhash_stream_finalize64(st, sr);
-        if (layers == 0) {
-            std::printf("  [FAIL] stream_finalize64\n");
-            ++g_failures;
-        } else {
-            expect_eq("stream64 == hash_raw64", hex_of(reinterpret_cast<const uint8_t*>(sr), 32), REF_RAW64);
+    /* Byte stream (unaligned source, irregular chunks) == one-shot. */
+    {
+        static unsigned char storage[8192];
+        unsigned char* buf = storage + 1;
+        CLDHashStream<uint32_t>* st = cldhash_stream_create<uint32_t>();
+        uint32_t hs[8], ho[8];
+        const size_t bytes = 513U * sizeof(uint32_t);
+        size_t off = 0, step = 1;
+        size_t ls_stream = 0, ls_one = 0;
+        CHECK(st != nullptr, "cpp stream create");
+        if (!st) return;
+        std::memcpy(buf, w32, bytes);
+        while (off < bytes) {
+            size_t take = step < bytes - off ? step : bytes - off;
+            CHECK(cldhash_stream_update_bytes<uint32_t>(st, buf + off, take),
+                  "cpp stream update");
+            off += take;
+            step = step * 3U + 1U;
+            if (step > 4096U) step = 1U;
         }
-        cldhash_stream_free64(st);
+        ls_stream = cldhash_stream_finalize<uint32_t>(st, hs);
+        cldhash_stream_free<uint32_t>(st);
+        ls_one = cldhash_hash_raw32(w32, 513, ho);
+        CHECK(ls_stream == ls_one &&
+              std::memcmp(hs, ho, CLDHASHRT_H_HASH_BYTES) == 0,
+              "cpp stream == one-shot u32 513w (layers %zu/%zu)", ls_stream, ls_one);
+    }
+
+    /* uint64_t template stream vs suffixed stream on the same bytes. */
+    {
+        uint64_t words[5];
+        unsigned char bytes[sizeof words];
+        uint64_t ht[4], hs[4];
+        CLDHashStream<uint64_t>* stt = cldhash_stream_create<uint64_t>();
+        CLDHashStream64* sts = cldhash_stream_create64();
+        CHECK(stt != nullptr && sts != nullptr, "cpp u64 streams created");
+        if (!stt || !sts) return;
+        for (size_t i = 0; i < 5; ++i) words[i] = rng_next();
+        std::memcpy(bytes, words, sizeof bytes);
+        CHECK(cldhash_stream_update_bytes<uint64_t>(stt, bytes, 7) &&
+              cldhash_stream_update_bytes<uint64_t>(stt, bytes + 7, sizeof bytes - 7),
+              "cpp u64 template stream updates");
+        CHECK(cldhash_stream_update_bytes64(sts, bytes, sizeof bytes),
+              "cpp u64 suffixed stream update");
+        CHECK(cldhash_stream_finalize<uint64_t>(stt, ht) == 1U, "cpp u64 template finalize");
+        CHECK(cldhash_stream_finalize64(sts, hs) == 1U, "cpp u64 suffixed finalize");
+        CHECK(std::memcmp(ht, hs, sizeof ht) == 0, "cpp u64 template stream == suffixed stream");
+        cldhash_stream_free<uint64_t>(stt);
+        cldhash_stream_free64(sts);
     }
 }
 
-int main() {
-    std::printf("=== cldhashrt C++20 test ===\n");
-    cldhash_set_allocators(test_malloc, test_free);
+static void test_failure_and_determinism()
+{
+    uint64_t h1[4], h2[4];
+    const uint64_t words[2] = { 0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL };
 
-    static_assert(CLDHashIntType<uint8_t>);
-    static_assert(CLDHashIntType<uint64_t>);
-    static_assert(!CLDHashIntType<bool>);
+    CHECK(cldhash_hash_raw<uint64_t>(nullptr, 0, h1) == 0U, "cpp NULL+0 raw fails");
+    CHECK(cldhash_hash_raw<uint64_t>(words, 0, h1) == 1U, "cpp empty raw ok (layers==1)");
+    CHECK(cldhash_hash_raw<uint64_t>(words, 2, nullptr) == 0U, "cpp NULL out fails");
+#if CPP_TEST_HAVE_STD_STRING
+    CHECK(cldhash_hash_string<uint64_t>(nullptr, 0).empty(), "cpp NULL string is empty");
+    CHECK(cldhash_hash_fullstring<uint64_t>(words, 0).size() == 75U, "cpp empty fullstring has 64 hex chars");
+#endif
 
-    if (cldiffrt_get_backend() != CLDIFFRT_BACKEND_SCALAR) {
-        std::printf("[FAIL] default backend must be scalar\n");
-        return 1;
+    CHECK(cldhash_hash_raw<uint64_t>(words, 2, h1) != 0U, "cpp det #1");
+    CHECK(cldhash_hash_raw<uint64_t>(words, 2, h2) != 0U, "cpp det #2");
+    CHECK(std::memcmp(h1, h2, sizeof h1) == 0, "cpp deterministic");
+
+    /* Empty stream finalize hashes the empty message; double finalize idempotent. */
+    {
+        CLDHashStream<uint64_t>* st = cldhash_stream_create<uint64_t>();
+        CHECK(st != nullptr, "cpp empty stream created");
+        if (!st) return;
+        CHECK(cldhash_stream_finalize<uint64_t>(st, h1) == 1U, "cpp empty stream ok (layers==1)");
+        CHECK(!cldhash_stream_update_bytes<uint64_t>(st, words, sizeof words),
+              "cpp update after empty finalize rejected");
+        cldhash_stream_free<uint64_t>(st);
+        st = cldhash_stream_create<uint64_t>();
+        CHECK(st != nullptr, "cpp stream recreated");
+        if (!st) return;
+        CHECK(cldhash_stream_update_bytes<uint64_t>(st, words, sizeof words), "cpp stream update");
+        CHECK(cldhash_stream_finalize<uint64_t>(st, h1) == 1U, "cpp stream finalize");
+        CHECK(cldhash_stream_finalize<uint64_t>(st, h2) == 1U &&
+              std::memcmp(h1, h2, sizeof h1) == 0, "cpp double finalize idempotent");
+        CHECK(!cldhash_stream_update_bytes<uint64_t>(st, words, sizeof words),
+              "cpp update after finalize rejected");
+        cldhash_stream_free<uint64_t>(st);
     }
+}
 
-    const cldiffrt_backend_t order[4] = {
+static void test_avalanche_u64()
+{
+    const int trials = 1500;
+    double sum = 0.0;
+    for (int t = 0; t < trials; ++t) {
+        uint64_t msg[8], alt[8], h0[4], h1[4];
+        unsigned char b0[32], b1[32];
+        const int bit = (int)(rng_next() % 512U);
+        for (int i = 0; i < 8; ++i) msg[i] = rng_next();
+        std::memcpy(alt, msg, sizeof msg);
+        alt[bit / 64] ^= (1ULL << (bit % 64));
+        cldhash_hash_raw<uint64_t>(msg, 8, h0);
+        cldhash_hash_raw<uint64_t>(alt, 8, h1);
+        std::memcpy(b0, h0, 32);
+        std::memcpy(b1, h1, 32);
+        sum += (double)hamming32(b0, b1) / 256.0;
+    }
+    const double mean = sum / trials;
+    std::printf("avalanche u64 (cpp): mean flipped fraction = %.4f (%d trials)\n", mean, trials);
+    CHECK(mean > 0.48 && mean < 0.52, "cpp u64 avalanche mean %.4f in (0.48,0.52)", mean);
+}
+
+static void run_all_tests()
+{
+    test_vectors();
+    test_template_vs_suffixed_and_stream();
+    test_failure_and_determinism();
+    test_avalanche_u64();
+}
+
+int main()
+{
+    /*
+     * cldiffrt addition: repeat the whole suite under every available
+     * runtime backend (reference vectors are canonical since P1); the
+     * test RNG is re-seeded per backend for an identical data sequence.
+     */
+    static const cldiffrt_backend_t backends[] = {
         CLDIFFRT_BACKEND_SCALAR,
         CLDIFFRT_BACKEND_SSE2,
         CLDIFFRT_BACKEND_AVX2,
         CLDIFFRT_BACKEND_AVX512
     };
-    for (int i = 0; i < 4; ++i) {
-        if (!cldhashrt_backend_available(order[i])) continue;
-        run_suite(order[i]);
-    }
-    cldhashrt_set_backend(CLDIFFRT_BACKEND_SCALAR);
+    static const char* const backend_names[] = {
+        "SCALAR", "SSE2", "AVX2", "AVX512"
+    };
+    const uint64_t rng_seed = 0x243F6A8885A308D3ULL;
 
-    if (g_failures == 0) {
-        std::printf("PASS: cldhash C++ vectors match the original on every backend.\n");
-        return 0;
+    for (size_t i = 0; i < sizeof backends / sizeof backends[0]; ++i) {
+        if (!cldiffrt_backend_available(backends[i]))
+            continue;
+        if (cldiffrt_set_backend(backends[i]) != 0) {
+            std::printf("FAIL: cannot select backend %s\n", backend_names[i]);
+            ++g_failures;
+            continue;
+        }
+        std::printf("backend: %s\n", backend_names[i]);
+        g_rng = rng_seed;
+        run_all_tests();
     }
-    std::printf("FAILED: %d check(s).\n", g_failures);
-    return 1;
+
+    std::printf("cldhash C++ tests: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures != 0 ? 1 : 0;
 }

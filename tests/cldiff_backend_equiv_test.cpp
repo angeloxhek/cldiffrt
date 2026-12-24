@@ -142,9 +142,16 @@ struct Snapshot {
     uint16_t v2_u16[CLDIFFRT_V2_BLOCK_SIZE];
     uint32_t v2_u32[CLDIFFRT_V2_BLOCK_SIZE];
     uint64_t v2_u64[CLDIFFRT_V2_BLOCK_SIZE];
+    /* cldiffv2 canonical fixed16 keystreams per width (P1) */
+    uint8_t  v2f16_u8[CLDIFFRT_V2_BLOCK_SIZE];
+    uint16_t v2f16_u16[CLDIFFRT_V2_BLOCK_SIZE];
+    uint32_t v2f16_u32[CLDIFFRT_V2_BLOCK_SIZE];
+    uint64_t v2f16_u64[CLDIFFRT_V2_BLOCK_SIZE];
     /* cldhashrt digests */
     uint8_t  h8[32], h16[32], h32[32], h64[32];
     uint8_t  stream64[32];
+    /* empty-input digest (P6: non-NULL data + count 0 is valid) */
+    uint8_t  h_empty64[32];
 };
 
 template <typename Ty>
@@ -167,12 +174,14 @@ static void fill_v2(Ty* out) {
     cldiffv2_fast(&p, &g, &w, &x, out);
 }
 
-static void* test_malloc(size_t n) { return std::malloc(n); }
-static void test_free(void* p) { std::free(p); }
+template <typename Ty>
+static void fill_v2f16(Ty* out) {
+    Ty p = (Ty)0x0123456789ABCDEFULL, g = (Ty)0xFEDCBA9876543210ULL;
+    Ty w = (Ty)0x0F1E2D3C4B5A6978ULL, x = (Ty)0x8796A5B4C3D2E1F0ULL;
+    cldiffrt_detail::call_v2_fixed16(&p, &g, &w, &x, out);
+}
 
 static void fill_hashes(Snapshot& s) {
-    cldhash_set_allocators(test_malloc, test_free);
-
     static uint8_t data8[1000];
     static uint16_t data16[1000];
     static uint32_t data32[1000];
@@ -191,6 +200,14 @@ static void fill_hashes(Snapshot& s) {
     std::memcpy(s.h16, r16, 32);
     std::memcpy(s.h32, r32, 32);
     std::memcpy(s.h64, r64, 32);
+
+    /* empty-input digest: non-NULL pointer + count 0 is valid (P6) */
+    {
+        const uint64_t one = 0;
+        CLDHashBlockResult64 re;
+        if (cldhash_hash_raw64(&one, 0, re) == 1U)
+            std::memcpy(s.h_empty64, re, 32);
+    }
 
     /* streaming API over the same 64-bit input */
     CLDHashStream64* st = cldhash_stream_create64();
@@ -213,6 +230,10 @@ static void fill_snapshot(Snapshot& s) {
     fill_v2(s.v2_u16);
     fill_v2(s.v2_u32);
     fill_v2(s.v2_u64);
+    fill_v2f16(s.v2f16_u8);
+    fill_v2f16(s.v2f16_u16);
+    fill_v2f16(s.v2f16_u32);
+    fill_v2f16(s.v2f16_u64);
     fill_hashes(s);
 }
 
@@ -382,6 +403,15 @@ int main() {
         cmp_section(name, "cldhash u32",   cur.h32,    ref.h32,    32);
         cmp_section(name, "cldhash u64",   cur.h64,    ref.h64,    32);
         cmp_section(name, "cldhash stream u64", cur.stream64, ref.stream64, 32);
+        cmp_section(name, "cldhash empty u64", cur.h_empty64, ref.h_empty64, 32);
+        cmp_section(name, "cldiffv2 fixed16 u8",
+                    cur.v2f16_u8, ref.v2f16_u8, sizeof(ref.v2f16_u8));
+        cmp_section(name, "cldiffv2 fixed16 u16",
+                    cur.v2f16_u16, ref.v2f16_u16, sizeof(ref.v2f16_u16));
+        cmp_section(name, "cldiffv2 fixed16 u32",
+                    cur.v2f16_u32, ref.v2f16_u32, sizeof(ref.v2f16_u32));
+        cmp_section(name, "cldiffv2 fixed16 u64",
+                    cur.v2f16_u64, ref.v2f16_u64, sizeof(ref.v2f16_u64));
 
         Speed sp = bench_backend(0.25);
         std::printf("%-8s %-10s %10.3f %10.3f %10.3f\n",
@@ -394,7 +424,8 @@ int main() {
     std::printf("\n");
     if (g_failures == 0) {
         std::printf("PASS: all available backends are byte-identical "
-                    "(cldiff v1/v2/v3 x u8/u16/u32/u64 + cldhashrt digests).\n");
+                    "(cldiff v1/v2/v3 + fixed16 x u8/u16/u32/u64 + "
+                    "cldhashrt digests incl. empty input).\n");
         return 0;
     }
     std::printf("FAILED: %d section mismatch(es).\n", g_failures);

@@ -67,6 +67,22 @@ typedef struct cldiffrt_backend_vt {
     uint16_t (*v3_u16)(uint16_t* pp, uint16_t* gp, uint16_t* wp, uint16_t* xp);
     uint32_t (*v3_u32)(uint32_t* pp, uint32_t* gp, uint32_t* wp, uint32_t* xp);
     uint64_t (*v3_u64)(uint64_t* pp, uint64_t* gp, uint64_t* wp, uint64_t* xp);
+
+    /*
+     * v2 - fixed 16-lane canonical block kernels (cldiffv2_fast*_fixed16).
+     * The cldhash keystream uses these so that every digest is identical
+     * in all backends and all compile-time lane configurations (upstream
+     * cldiff.h P1). Same math as v2_*, only the algorithmic lane count
+     * differs (16 instead of the reference 8).
+     */
+    void (*v2f16_u8) (uint8_t*  pp, uint8_t*  gp, uint8_t*  wp, uint8_t*  xp,
+                      uint8_t*  out);
+    void (*v2f16_u16)(uint16_t* pp, uint16_t* gp, uint16_t* wp, uint16_t* xp,
+                      uint16_t* out);
+    void (*v2f16_u32)(uint32_t* pp, uint32_t* gp, uint32_t* wp, uint32_t* xp,
+                      uint32_t* out);
+    void (*v2f16_u64)(uint64_t* pp, uint64_t* gp, uint64_t* wp, uint64_t* xp,
+                      uint64_t* out);
 } cldiffrt_backend_vt;
 
 /* Tables exported by the backend units (always present: native or alias). */
@@ -101,7 +117,15 @@ extern const cldiffrt_backend_vt cldiffrt_avx512_vt;
     extern uint32_t cldiffrt_##BACKEND##_cldiffv3_fast32(uint32_t*, uint32_t*,\
         uint32_t*, uint32_t*);                                              \
     extern uint64_t cldiffrt_##BACKEND##_cldiffv3_fast64(uint64_t*, uint64_t*,\
-        uint64_t*, uint64_t*)
+        uint64_t*, uint64_t*);                                               \
+    extern void cldiffrt_##BACKEND##_cldiffv2_fast8_fixed16 (uint8_t*,       \
+        uint8_t*,  uint8_t*,  uint8_t*,  uint8_t*);                          \
+    extern void cldiffrt_##BACKEND##_cldiffv2_fast16_fixed16(uint16_t*,      \
+        uint16_t*, uint16_t*, uint16_t*, uint16_t*);                         \
+    extern void cldiffrt_##BACKEND##_cldiffv2_fast32_fixed16(uint32_t*,      \
+        uint32_t*, uint32_t*, uint32_t*, uint32_t*);                         \
+    extern void cldiffrt_##BACKEND##_cldiffv2_fast64_fixed16(uint64_t*,      \
+        uint64_t*, uint64_t*, uint64_t*, uint64_t*)
 
 CLDIFFRT_DECL_KERNELS(scalar);
 CLDIFFRT_DECL_KERNELS(sse2);

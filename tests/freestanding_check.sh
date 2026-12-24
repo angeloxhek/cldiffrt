@@ -26,27 +26,30 @@ CXX="${CXX:-c++}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INC="-I$ROOT -I$ROOT/freestanding"
 FS="-ffreestanding -nostdinc"
+# cldhashrt.h hard-errors in freestanding builds unless BOTH allocator
+# macros are predefined (P7); the prelude supplies a bump allocator.
+PRE="-include $ROOT/tests/freestanding_prelude.h"
 TMP="${TMPDIR:-/tmp}/cldiffrt_fs_$$"
 mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "== freestanding check: C11 units =="
 for f in "$ROOT"/src/*.c; do
-    "$CC" $FS -std=c11 $INC -c "$f" -o "$TMP/$(basename "$f").o" \
+    "$CC" $FS $PRE -std=c11 $INC -c "$f" -o "$TMP/$(basename "$f").o" \
         -Wall -Wextra
     echo "  OK  $(basename "$f")"
 done
 
 echo "== freestanding check: C++17 units (-x c++) =="
 for f in "$ROOT"/src/*.c; do
-    "$CXX" $FS -std=c++17 -x c++ $INC -c "$f" -o "$TMP/$(basename "$f").cpp17.o" \
+    "$CXX" $FS $PRE -std=c++17 -x c++ $INC -c "$f" -o "$TMP/$(basename "$f").cpp17.o" \
         -Wall -Wextra
     echo "  OK  $(basename "$f")"
 done
 
 echo "== freestanding check: C++20 units (-x c++) =="
 for f in "$ROOT"/src/*.c; do
-    "$CXX" $FS -std=c++20 -x c++ $INC -c "$f" -o "$TMP/$(basename "$f").cpp20.o" \
+    "$CXX" $FS $PRE -std=c++20 -x c++ $INC -c "$f" -o "$TMP/$(basename "$f").cpp20.o" \
         -Wall -Wextra
     echo "  OK  $(basename "$f")"
 done
@@ -54,13 +57,13 @@ done
 echo "== freestanding check: public headers =="
 for h in cldiffrt.h cldhashrt.h; do
     printf '#include "%s"\n' "$h" > "$TMP/hdr.c"
-    "$CC" $FS -std=c11 $INC -fsyntax-only "$TMP/hdr.c"
+    "$CC" $FS $PRE -std=c11 $INC -fsyntax-only "$TMP/hdr.c"
     echo "  OK  $h (C11)"
     printf '#include "%s"\n' "$h" > "$TMP/hdr17.cpp"
-    "$CXX" $FS -std=c++17 -x c++ $INC -fsyntax-only "$TMP/hdr17.cpp"
+    "$CXX" $FS $PRE -std=c++17 -x c++ $INC -fsyntax-only "$TMP/hdr17.cpp"
     echo "  OK  $h (C++17)"
     printf '#include "%s"\n' "$h" > "$TMP/hdr20.cpp"
-    "$CXX" $FS -std=c++20 -x c++ $INC -fsyntax-only "$TMP/hdr20.cpp"
+    "$CXX" $FS $PRE -std=c++20 -x c++ $INC -fsyntax-only "$TMP/hdr20.cpp"
     echo "  OK  $h (C++20)"
 done
 

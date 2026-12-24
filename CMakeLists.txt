@@ -173,7 +173,7 @@ if(CLDIFFRT_BUILD_TESTS)
     endif()
     add_test(NAME backend_equivalence COMMAND cldiff_backend_equiv_test)
 
-    # --- cldhash family (C11 + C++20) ---
+    # --- cldhash family (C11 + C++17 + C++20) ---
     add_executable(cldhash_test_c11 tests/cldhash_test_c11.c)
     target_link_libraries(cldhash_test_c11 PRIVATE cldiffrt Threads::Threads)
     if(NOT MSVC)
@@ -188,6 +188,16 @@ if(CLDIFFRT_BUILD_TESTS)
         target_compile_options(cldhash_test_cpp PRIVATE -O2 -Wall -Wextra)
     endif()
     add_test(NAME cldhash_cpp20 COMMAND cldhash_test_cpp)
+
+    # Same suite in C++17 (the template layer is standard-agnostic since
+    # the P1-P8 sync: concepts only when __cplusplus >= 202002L).
+    add_executable(cldhash_test_cpp17 tests/cldhash_test_cpp.cpp)
+    target_link_libraries(cldhash_test_cpp17 PRIVATE cldiffrt Threads::Threads)
+    set_target_properties(cldhash_test_cpp17 PROPERTIES CXX_STANDARD 17)
+    if(NOT MSVC)
+        target_compile_options(cldhash_test_cpp17 PRIVATE -O2 -Wall -Wextra)
+    endif()
+    add_test(NAME cldhash_cpp17 COMMAND cldhash_test_cpp17)
 
     # --- upstream suites, adapted to cldiffrt (short runtimes) ---
     add_executable(cldiff_practrand_stream tests/cldiff_practrand_stream.cpp)
