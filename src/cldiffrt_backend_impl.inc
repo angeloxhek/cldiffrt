@@ -27,7 +27,7 @@
  *
  * Compilation requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
- *     the headers from freestanding/).
+ *     tests/freestanding_prelude.h supplying the C headers).
  *   - No inline assembly, no intrinsics, no CPUID anywhere in this file:
  *     SIMD width comes solely from the ISA flags of the translation unit.
  *

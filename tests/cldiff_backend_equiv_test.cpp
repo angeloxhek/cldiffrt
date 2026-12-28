@@ -37,94 +37,19 @@
 #include <vector>
 #include <chrono>
 
-#ifdef _WIN32
-#include <intrin.h>
-#else
-#include <cpuid.h>
-#endif
-
 #include "cldiffrt.h"
 #include "cldhashrt.h"
+#include "test_backend_probe.h"
 
-/* ------------------------------------------------------------------------- */
-/* CPU capability detection - lives in the TEST, never in the library.       */
-/* ------------------------------------------------------------------------- */
+/*
+ * CPU capability detection - lives in the TEST, never in the library.
+ * The probe itself is shared with tests/cldhashrt_bench.cpp and lives in
+ * tests/test_backend_probe.h; the library stays free of CPUID.
+ */
 
-static bool cpu_has_sse2() {
-#if defined(__x86_64__) || defined(_M_X64)
-    return true; /* guaranteed on x86-64 */
-#elif defined(__i386__) || defined(_M_IX86)
-    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx)) return false;
-    return (edx & (1u << 26)) != 0;
-#else
-    return false;
-#endif
-}
-
-static bool cpu_has_avx2() {
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-#  if defined(_MSC_VER)
-    int info[4] = {};
-    __cpuid(info, 7);
-    unsigned int ebx = static_cast<unsigned int>(info[1]);
-    unsigned int ecx = static_cast<unsigned int>(info[2]);
-    int info1[4] = {};
-    __cpuid(info1, 1);
-    unsigned int osxsave = (static_cast<unsigned int>(info1[2]) & (1u << 27)) != 0;
-    unsigned int ymm = (static_cast<unsigned int>(info1[2]) & (1u << 28)) != 0;
-    if (!osxsave || !ymm) return false;
-    return (ebx & (1u << 5)) != 0;
-#  else
-    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) return false;
-    unsigned int fma_avx2 = (ebx & (1u << 5)) != 0;
-    unsigned int eax1 = 0, ebx1 = 0, ecx1 = 0, edx1 = 0;
-    if (!__get_cpuid(1, &eax1, &ebx1, &ecx1, &edx1)) return false;
-    bool osxsave = (ecx1 & (1u << 27)) != 0;
-    bool avx = (ecx1 & (1u << 28)) != 0;
-    return osxsave && avx && fma_avx2;
-#  endif
-#else
-    return false;
-#endif
-}
-
-static bool cpu_has_avx512() {
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-#  if defined(_MSC_VER)
-    int info[4] = {};
-    __cpuid(info, 7);
-    unsigned int ebx = static_cast<unsigned int>(info[1]);
-    int info1[4] = {};
-    __cpuid(info1, 1);
-    unsigned int osxsave = (static_cast<unsigned int>(info1[2]) & (1u << 27)) != 0;
-    if (!osxsave) return false;
-    /* AVX512F (bit 16) + AVX512BW (30) + AVX512VL (31) + AVX512DQ (17). */
-    unsigned int need = (1u << 16) | (1u << 17) | (1u << 30) | (1u << 31);
-    return (ebx & need) == need;
-#  else
-    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (!__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) return false;
-    unsigned int need = (1u << 16) | (1u << 17) | (1u << 30) | (1u << 31);
-    if ((ebx & need) != need) return false;
-    unsigned int eax1 = 0, ebx1 = 0, ecx1 = 0, edx1 = 0;
-    if (!__get_cpuid(1, &eax1, &ebx1, &ecx1, &edx1)) return false;
-    return (ecx1 & (1u << 27)) != 0; /* OSXSAVE */
-#  endif
-#else
-    return false;
-#endif
-}
-
-static bool backend_supported_by_cpu(cldiffrt_backend_t be) {
-    switch (be) {
-    case CLDIFFRT_BACKEND_SCALAR: return true;
-    case CLDIFFRT_BACKEND_SSE2:   return cpu_has_sse2();
-    case CLDIFFRT_BACKEND_AVX2:   return cpu_has_avx2();
-    case CLDIFFRT_BACKEND_AVX512: return cpu_has_avx512();
-    default: return false;
-    }
+static bool backend_supported_by_cpu(cldiffrt_backend_t be)
+{
+    return cldiffrt_test_backend_supported_by_cpu(be);
 }
 
 /* ------------------------------------------------------------------------- */

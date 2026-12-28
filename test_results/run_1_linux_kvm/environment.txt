@@ -1,0 +1,15 @@
+# CLDiffRT benchmark environment (recorded once, at run_1_linux_kvm)
+
+date_utc:      2026-12-28T00:39:53Z
+uname:         Linux 6.1.158+ x86_64 GNU/Linux
+kernel:        6.1.158+
+virtualization: kvm
+cpu:           Intel(R) Xeon(R) Processor @ 2.60GHz
+cpu_cores:     2
+cpu_flags:     avx avx2 avx512bw avx512dq avx512f avx512vl sse2 
+mem_total:     4034452 kB
+compiler:      gcc (Debian 12.2.0-14+deb12u1) 12.2.0
+cxx:           g++ (Debian 12.2.0-14+deb12u1) 12.2.0
+cmake:         cmake version 4.5.2
+build_type:    Release (-O3 for benchmark harnesses)
+library_flags: per-file ISA, no global -march=native (scalar: -mno-sse2, sse2: -msse2, avx2: -mavx2, avx512: -mavx512f -mavx512dq -mavx512bw -mavx512vl)

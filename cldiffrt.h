@@ -40,8 +40,9 @@
  *
  * Compilation requirements:
  *   - Library units: plain C11 (or C++17/C++20 for the .inc bodies), and
- *     they must compile with -ffreestanding -nostdinc (freestanding
- *     stdint/stddef headers are provided in freestanding/ for that check).
+ *     they must compile with -ffreestanding -nostdinc (the check in
+ *     tests/freestanding_check.sh supplies the three freestanding C
+ *     headers through tests/freestanding_prelude.h only).
  *   - No global -march=native: each backend translation unit is compiled
  *     with its own instruction flags (see CMakeLists.txt).
  *
@@ -110,17 +111,16 @@
 #define CLDIFFRT_H
 
 /*
- * Freestanding-friendly includes. The library sources compile with
- * -ffreestanding -nostdinc against the minimal headers shipped in
- * freestanding/; hosted builds pick up the system headers instead.
+ * Freestanding-friendly includes. <stdint.h> and <stddef.h> (and
+ * <stdbool.h> in cldhashrt.h) are the C headers a freestanding
+ * implementation is required to provide, and every C++17/20 implementation
+ * ships them as well, so a single set of C includes serves both languages -
+ * in hosted builds and in -ffreestanding -nostdinc builds alike. Nothing is
+ * shadowed here: the repository root contains no header that could hide the
+ * OS's own <stdint.h>/<stddef.h> when the library is consumed with -I.
  */
-#ifdef __cplusplus
-#include <cstdint>
-#include <cstddef>
-#else
 #include <stdint.h>
 #include <stddef.h>
-#endif
 
 #ifdef __cplusplus
 /*

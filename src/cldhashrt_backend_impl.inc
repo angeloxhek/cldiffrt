@@ -30,7 +30,7 @@
  *
  * Requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
- *     the headers from freestanding/).
+ *     tests/freestanding_prelude.h supplying the C headers).
  *   - No inline assembly, no intrinsics, no CPUID.
  *
  * Compatibility:

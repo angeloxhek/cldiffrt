@@ -209,9 +209,30 @@ if(CLDIFFRT_BUILD_TESTS)
     add_executable(cldiff_bench tests/cldiff_bench.cpp)
     target_link_libraries(cldiff_bench PRIVATE cldiffrt Threads::Threads)
     if(NOT MSVC)
-        target_compile_options(cldiff_bench PRIVATE -O2 -Wall -Wextra)
+        # -O3 for the benchmark harness only; the library itself keeps its
+        # per-file ISA flags and is never built with a global -march=native.
+        target_compile_options(cldiff_bench PRIVATE -O3 -Wall -Wextra)
     endif()
     add_test(NAME bench_smoke COMMAND cldiff_bench 0x1 0x2 0x3 0x4 1 2)
+
+    # Hash-family throughput benchmark (widths x sizes x backends). Built as a
+    # benchmark target only: it is deliberately NOT added to CTest, so it can
+    # never slow down or gate the correctness suite. It self-detects the
+    # executable backends and verifies digest equality while measuring.
+    add_executable(cldhashrt_bench tests/cldhashrt_bench.cpp)
+    target_link_libraries(cldhashrt_bench PRIVATE cldiffrt Threads::Threads)
+    set_target_properties(cldhashrt_bench PROPERTIES CXX_STANDARD 17)
+    if(NOT MSVC)
+        target_compile_options(cldhashrt_bench PRIVATE -O3 -Wall -Wextra)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 12 false positive: at -O3 with this call shape it claims a
+        # write "at offset 1..3 into byte_tail[1]" in the u8 stream tail
+        # path, although for sizeof(TYPE) == 1 the "tail_bytes != 0" branch
+        # is provably dead (tail_bytes < 1 is required to get there).
+        # Verified clean at runtime by the ASan+UBSan build of this target.
+        target_compile_options(cldhashrt_bench PRIVATE -Wno-stringop-overflow)
+    endif()
 
     add_executable(cldiff_sac_test tests/cldiff_sac_test.cpp)
     target_link_libraries(cldiff_sac_test PRIVATE cldiffrt Threads::Threads)

@@ -68,8 +68,8 @@
  *
  * Requirements:
  *   - C11 (or C++17/C++20 for the template layer), freestanding-safe
- *     (-ffreestanding -nostdinc with the headers from freestanding/ and
- *     the allocator macros predeclared).
+ *     (-ffreestanding -nostdinc with the three freestanding C headers and
+ *     the allocator macros supplied by tests/freestanding_prelude.h).
  *   - Link against the cldiffrt library units.
  *
  * Language support:

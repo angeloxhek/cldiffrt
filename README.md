@@ -31,9 +31,12 @@ realsize units) — while moving the choice of the SIMD accelerator
   selects the active backend through a tiny pure-C API.
 * **Safe by default:** until an explicit switch, `CLDIFFRT_BACKEND_SCALAR`
   is active — a cold start can never raise `SIGILL`.
-* **100% freestanding:** every unit builds with `-ffreestanding -nostdinc`
-  in C11 and in C++17/C++20 (`extern "C"`); minimal headers are shipped in
-  `freestanding/`.
+* **100% freestanding:** every unit builds and runs with
+  `-ffreestanding -nostdinc` in C11 and in C++17/C++20 (`extern "C"`), with
+  zero external references (not even `memcpy`/`malloc`). The repository root
+  ships **no** header that could shadow the OS's own `<stdint.h>`/`<stddef.h>`:
+  the freestanding check gets those definitions, and its allocator, from
+  `tests/freestanding_prelude.h` only.
 * **Per-backend compilation:** each backend translation unit is built with
   exactly its own instruction flags — **never a global `-march=native`**.
 
@@ -47,8 +50,10 @@ realsize units) — while moving the choice of the SIMD accelerator
 - **`src/cldiffrt_scalar.c` / `_sse2.c` / `_avx2.c` / `_avx512.c`** — PRNG backends
 - **`src/cldhashrt_scalar.c` / `_sse2.c` / `_avx2.c` / `_avx512.c`** — hash backends
 - **`src/*_backend_impl.inc`** — verbatim mathematical kernels shared by all backends
-- **`freestanding/`** — minimal `stdint.h` / `stddef.h` / `stdbool.h` / `cstdint` / `cstddef`
-- **`tests/`** — adapted upstream suites + runtime equivalence + freestanding check
+- **`tests/`** — adapted upstream suites + runtime equivalence + the benchmark
+  harnesses (`cldiff_bench`, `cldhashrt_bench`) + the freestanding check with its
+  single `tests/freestanding_prelude.h` (C headers + allocator macros)
+- **`test_results/`** — recorded benchmark logs and summary tables per machine
 
 ### Backend selection API (called by the OS / host application)
 
@@ -80,6 +85,11 @@ tables); the library stores the choice and never executes a probe.
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
+
+# benchmarks (built as targets, never part of CTest)
+cmake --build build --target cldiff_bench cldhashrt_bench
+./build/cldhashrt_bench 250          # [budget_ms] [seed]
+./build/cldiff_bench 0xDEAD 0xCAFE 0xBEEF 0x1337 3   # [p g w x duration threads]
 ```
 
 Options:
@@ -159,10 +169,11 @@ int main() {
 | `backend_equivalence` | **Mandatory runtime test:** one run switches SCALAR → SSE2 → AVX2 → AVX512 (skipping ISAs the CPU lacks, detected in the test) and asserts byte-identical v1/v2/v3 streams for **all widths u8/u16/u32/u64** and identical `cldhashrt` digests; also measures GB/s per backend |
 | `cldhash_c11` / `cldhash_cpp17` / `cldhash_cpp20` | Hash-family reference vectors (canonical since P1: byte-identical to upstream `cldhash` post-P1–P8, incl. empty-input semantics) on **every backend**, C11 `_Generic` and C++17/C++20 template surfaces |
 | `bench_smoke` | Multi-threaded throughput benchmark smoke run (adapted `test2`) |
+| `cldhashrt_bench` *(target only, not in CTest)* | Hash-family throughput across **u8/u16/u32/u64** × **64 B / 4 KiB / 1 MiB / 16 MiB** (one-shot and incremental stream) × every CPU-executable backend; prints MB/s, GB/s and the 256-bit digest as a control sum, so speed and cross-backend identity are measured in one run |
 | `sac_test` | Strict Avalanche Criterion / Hamming-weight suite (adapted `test3`; `--quick` under sanitizers) |
 | `gf2_rank` | Algebraic topology, T-function and F₂ matrix-rank suite (adapted `test4`) |
 | `cryptanalysis` | BIC, differentials, FWHT, Matsui, preimage/inversion suite (adapted `test5`) |
-| `freestanding` | All library units + both headers compile with `-ffreestanding -nostdinc` in **C11, C++17 and C++20** (allocator macros injected by `tests/freestanding_prelude.h`) |
+| `freestanding` | All library units + both headers compile with `-ffreestanding -nostdinc` in **C11, C++17 and C++20**, carry **zero external references** (no libc symbols at all), and a program built that way is **linked and run** — allocator macros, block API, stream API, empty input and PRNG included. No `freestanding/` headers exist in the tree: everything comes from `tests/freestanding_prelude.h` |
 
 `cldiff_practrand_stream` (adapted `test`) pipes raw streams into
 PractRand/Dieharder/TestU01:
@@ -178,6 +189,58 @@ cmake -B build        && cmake --build build        && ctest --test-dir build   
 cmake -B build-asan -DCLDIFFRT_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug \
       && cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 ```
+
+### Throughput (cldhashrt and cldiff)
+
+Measured on the reference run `test_results/run_1_linux_kvm/` (Intel Xeon
+@ 2.60 GHz, 2 logical cores, KVM guest; Release, `-O3` harness, per-file ISA
+library flags, **never** a global `-march=native`). Speed is **input** bytes
+per second (`GB = 10^9 B`); every number comes from the same binary that also
+verified digest equality across all four backends.
+
+`./build/cldhashrt_bench 250` — GB/s per backend:
+
+| width | size | mode | scalar GB/s | sse2 GB/s | avx2 GB/s | avx512 GB/s |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| u8 | 64 B | raw | 0.019 | 0.033 | 0.034 | 0.031 |
+| u8 | 4 KiB | raw | 0.140 | 0.223 | 0.246 | 0.204 |
+| u8 | 1 MiB | raw | 0.147 | 0.225 | 0.238 | 0.236 |
+| u8 | 1 MiB | stream | 0.137 | 0.200 | 0.223 | 0.225 |
+| u8 | 16 MiB | raw | 0.128 | 0.249 | 0.249 | 0.229 |
+| u8 | 16 MiB | stream | 0.121 | 0.212 | 0.200 | 0.220 |
+| u16 | 64 B | raw | 0.027 | 0.036 | 0.036 | 0.041 |
+| u16 | 4 KiB | raw | 0.339 | 0.447 | 0.429 | 0.475 |
+| u16 | 1 MiB | raw | 0.399 | 0.557 | 0.550 | 0.594 |
+| u16 | 1 MiB | stream | 0.387 | 0.543 | 0.573 | 0.563 |
+| u16 | 16 MiB | raw | 0.397 | 0.529 | 0.596 | 0.601 |
+| u16 | 16 MiB | stream | 0.355 | 0.532 | 0.541 | 0.521 |
+| u32 | 64 B | raw | 0.030 | 0.040 | 0.044 | 0.050 |
+| u32 | 4 KiB | raw | 0.537 | 0.779 | 0.937 | 1.002 |
+| u32 | 1 MiB | raw | 0.797 | 1.058 | 1.316 | 1.433 |
+| u32 | 1 MiB | stream | 0.615 | 0.945 | 1.052 | 1.191 |
+| u32 | 16 MiB | raw | 0.771 | 1.104 | 1.288 | 1.439 |
+| u32 | 16 MiB | stream | 0.583 | 0.953 | 1.145 | 1.146 |
+| u64 | 64 B | raw | 0.026 | 0.033 | 0.039 | 0.047 |
+| u64 | 4 KiB | raw | 1.405 | 1.913 | 2.436 | 2.690 |
+| u64 | 1 MiB | raw | 1.627 | 1.932 | 2.512 | 2.773 |
+| u64 | 1 MiB | stream | 1.077 | 1.409 | 1.703 | 1.642 |
+| u64 | 16 MiB | raw | 1.684 | 1.874 | 2.353 | 2.747 |
+| u64 | 16 MiB | stream | 1.148 | 1.271 | 1.699 | 1.828 |
+
+`./build/cldiff_bench` — PRNG output-equivalent throughput (GB/s):
+
+| variant | 1 thread | 2 threads |
+| :--- | ---: | ---: |
+| cldiff v1 | 0.743 | 1.501 |
+| cldiff v2 (512-word block) | 3.917 | 7.715 |
+| cldiff v3 | 0.212 | 0.386 |
+
+Notes: 64-byte inputs are bound by the fixed cost of one 512-word keystream
+block per call, so their MB/s figure is inherently low (it is the API cost, not
+a regression); the incremental stream API costs 10-25 % over one-shot hashing
+because it copies into the batch buffer and keeps the upper layers. Full logs,
+environment dump and the reproduction commands live in
+[`test_results/run_1_linux_kvm/SUMMARY.md`](test_results/run_1_linux_kvm/SUMMARY.md).
 
 ### Mathematical guarantees
 
@@ -227,8 +290,12 @@ cmake -B build-asan -DCLDIFFRT_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug \
   никогда не опрашивает процессор.
 * **Безопасный старт:** до явной настройки активен `CLDIFFRT_BACKEND_SCALAR`,
   поэтому `SIGILL` при старте невозможен.
-* **100% freestanding:** сборка всех единиц трансляции с
-  `-ffreestanding -nostdinc` в C11 и C++17/C++20 (заголовки в `freestanding/`).
+* **100% freestanding:** все единицы трансляции собираются **и работают** с
+  `-ffreestanding -nostdinc` в C11 и C++17/C++20, давая **ноль внешних ссылок**
+  (даже `memcpy`/`malloc`). В корне репозитория **нет** собственных
+  `<stdint.h>`/`<stddef.h>`, способных перекрыть системные при подключении
+  через `-I`: определения типов и аллокатор для freestanding-проверки берутся
+  только из `tests/freestanding_prelude.h`.
 * **Флаги — пофайлово:** каждый бэкенд компилируется только своими
   инструкциями (`-msse2`, `-mavx2`, `-mavx512f …`, `/arch:AVX2`,
   `/arch:AVX512`), глобального `-march=native` **нет**.
@@ -262,6 +329,11 @@ ctest --test-dir build --output-on-failure        # обычный прогон
 cmake -B build-asan -DCLDIFFRT_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-asan
 ctest --test-dir build-asan --output-on-failure   # ASan + UBSan
+
+# бенчмарки — отдельные цели, в CTest не входят
+cmake --build build --target cldiff_bench cldhashrt_bench
+./build/cldhashrt_bench 250                       # [бюджет_мс] [seed]
+./build/cldiff_bench 0xDEAD 0xCAFE 0xBEEF 0x1337 3  # [p g w x длительность потоки]
 ```
 
 Обязательный тест `backend_equivalence` в одном запуске принудительно
@@ -277,9 +349,61 @@ CPU ISA) и проверяет абсолютную побайтовую иде�
 cldiffrt.h            публичный API PRNG (диспетчеризация + v1/v2/v3)
 cldhashrt.h           публичный API хэша (макросы аллокаторов, block/stream/string)
 src/                  диспетчеры, бэкенды (scalar/sse2/avx2/avx512) и impl
-freestanding/         минимальные stdint/stddef/stdbool/cstdint/cstddef
-tests/                адаптированные тесты upstream + equiv + freestanding
+tests/                тесты upstream + equiv + бенчмарки + freestanding
+                      (единственный freestanding-заголовок — прелюдия)
+test_results/         зафиксированные логи и сводные таблицы по машинам
 ```
+
+### Скорости (cldhashrt и cldiff)
+
+Замеры эталонного прогона `test_results/run_1_linux_kvm/` (Intel Xeon
+@ 2.60 GHz, 2 логических ядра, KVM-гость; Release, `-O3` у бенчмарк-харнессов,
+пофайловые ISA-флаги библиотеки, глобального `-march=native` **нет**).
+Скорость — по **входным** байтам (`GB = 10^9 байт`). Один и тот же бинарник
+одновременно подтвердил побайтовую идентичность дайджестов всех бэкендов.
+
+`./build/cldhashrt_bench 250` — ГБ/с по бэкендам:
+
+| width | size | mode | scalar GB/s | sse2 GB/s | avx2 GB/s | avx512 GB/s |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| u8 | 64 B | raw | 0.019 | 0.033 | 0.034 | 0.031 |
+| u8 | 4 KiB | raw | 0.140 | 0.223 | 0.246 | 0.204 |
+| u8 | 1 MiB | raw | 0.147 | 0.225 | 0.238 | 0.236 |
+| u8 | 1 MiB | stream | 0.137 | 0.200 | 0.223 | 0.225 |
+| u8 | 16 MiB | raw | 0.128 | 0.249 | 0.249 | 0.229 |
+| u8 | 16 MiB | stream | 0.121 | 0.212 | 0.200 | 0.220 |
+| u16 | 64 B | raw | 0.027 | 0.036 | 0.036 | 0.041 |
+| u16 | 4 KiB | raw | 0.339 | 0.447 | 0.429 | 0.475 |
+| u16 | 1 MiB | raw | 0.399 | 0.557 | 0.550 | 0.594 |
+| u16 | 1 MiB | stream | 0.387 | 0.543 | 0.573 | 0.563 |
+| u16 | 16 MiB | raw | 0.397 | 0.529 | 0.596 | 0.601 |
+| u16 | 16 MiB | stream | 0.355 | 0.532 | 0.541 | 0.521 |
+| u32 | 64 B | raw | 0.030 | 0.040 | 0.044 | 0.050 |
+| u32 | 4 KiB | raw | 0.537 | 0.779 | 0.937 | 1.002 |
+| u32 | 1 MiB | raw | 0.797 | 1.058 | 1.316 | 1.433 |
+| u32 | 1 MiB | stream | 0.615 | 0.945 | 1.052 | 1.191 |
+| u32 | 16 MiB | raw | 0.771 | 1.104 | 1.288 | 1.439 |
+| u32 | 16 MiB | stream | 0.583 | 0.953 | 1.145 | 1.146 |
+| u64 | 64 B | raw | 0.026 | 0.033 | 0.039 | 0.047 |
+| u64 | 4 KiB | raw | 1.405 | 1.913 | 2.436 | 2.690 |
+| u64 | 1 MiB | raw | 1.627 | 1.932 | 2.512 | 2.773 |
+| u64 | 1 MiB | stream | 1.077 | 1.409 | 1.703 | 1.642 |
+| u64 | 16 MiB | raw | 1.684 | 1.874 | 2.353 | 2.747 |
+| u64 | 16 MiB | stream | 1.148 | 1.271 | 1.699 | 1.828 |
+
+`./build/cldiff_bench` — эквивалентная скорость выхода PRNG (ГБ/с):
+
+| вариант | 1 поток | 2 потока |
+| :--- | ---: | ---: |
+| cldiff v1 | 0.743 | 1.501 |
+| cldiff v2 (блок 512 слов) | 3.917 | 7.715 |
+| cldiff v3 | 0.212 | 0.386 |
+
+Пояснения: входы 64 Б ограничены фиксированной стоимостью одного блока
+кейстрима (512 слов) на вызов — это стоимость API, а не регрессия; потоковый
+API дороже one-shot на 10–25 % из-за копирования в batch-буфер и верхних
+слоёв. Полные логи, окружение и команды воспроизведения —
+[`test_results/run_1_linux_kvm/SUMMARY.md`](test_results/run_1_linux_kvm/SUMMARY.md).
 
 Лицензия — **MIT**. Оригинальный проект-потребитель:
 **[AOS](https://github.com/angeloxhek/AOS)**.

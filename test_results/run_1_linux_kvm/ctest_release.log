@@ -1,0 +1,23 @@
+Test project /home/user/cldiffrt/build
+    Start 1: backend_equivalence
+1/9 Test #1: backend_equivalence ..............   Passed    3.00 sec
+    Start 2: cldhash_c11
+2/9 Test #2: cldhash_c11 ......................   Passed    0.84 sec
+    Start 3: cldhash_cpp20
+3/9 Test #3: cldhash_cpp20 ....................   Passed    0.02 sec
+    Start 4: cldhash_cpp17
+4/9 Test #4: cldhash_cpp17 ....................   Passed    0.02 sec
+    Start 5: bench_smoke
+5/9 Test #5: bench_smoke ......................   Passed    9.21 sec
+    Start 6: sac_test
+6/9 Test #6: sac_test .........................   Passed  226.94 sec
+    Start 7: gf2_rank
+7/9 Test #7: gf2_rank .........................   Passed    7.02 sec
+    Start 8: cryptanalysis
+8/9 Test #8: cryptanalysis ....................   Passed   19.06 sec
+    Start 9: freestanding
+9/9 Test #9: freestanding .....................   Passed    3.37 sec
+
+100% tests passed out of 9
+
+Total Test time (real) = 269.50 sec
