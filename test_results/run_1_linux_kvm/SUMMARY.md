@@ -90,7 +90,7 @@ ctest --test-dir build --output-on-failure
 
 Переход `cldiffv1` — сцепленный счётчик с единым циклом длины 2^{2w}
 (доказательство: [`../../PROOF_V1_CYCLE.md`](../../PROOF_V1_CYCLE.md)); рост
-`cldiffv2` к 16 лейнам даёт ×5.1 (AVX-512 против scalar) на одном потоке и ×2.1
+`cldiffv2` к 16 лейнам даёт ×5.1 (AVX-512 против scalar) на одном потоке и ×2.5
 (AVX2 против scalar) — это и есть выигрыш от единой 16-лейновой геометрии.
 
 Эталонная проверка `cldiff_bench`: `selftest_v2_overwrite_contract` пройден для

@@ -49,7 +49,7 @@ different jobs:
 | :--- | :--- | :--- |
 | `cldiffv1` (`cldiff_fast`) | **Fastest, non-cryptographic counter PRNG** — bulk Monte-Carlo / simulation streams | Coupled interleaved counter: `p` and `g` are tied by a carry chain over bit layers, so the state graph is **one cycle of length exactly 2^{2w}** for every width `w`, with no transient states (proof: [`PROOF_V1_CYCLE.md`](PROOF_V1_CYCLE.md)) |
 | `cldiffv2` (`cldiffv2_fast`) | **Block generator** — 512-word keystream blocks, the engine under `cldhash` | Uniform **16 lanes** in every backend and build, with an unconditional per-block feed-forward folded into all outputs; a single geometry means the same bytes from SCALAR, SSE2, AVX2 and AVX-512 |
-| `cldiffv3` (`cldiffv3_fast`) | **Cryptographic-grade generator** — keys, IVs, salts | Five rounds of mutual injection (`p ^= x`, `w ^= g`, …) with Klimov–Shamir `x + (x*x | 5)` T-steps; no autonomous word can be inverted alone |
+| `cldiffv3` (`cldiffv3_fast`) | **Cryptographic-grade generator** — keys, IVs, salts | Five rounds of mutual injection (`p ^= x`, `w ^= g`, …) with Klimov–Shamir `x + (x*x \| 5)` T-steps; no autonomous word can be inverted alone |
 
 `cldhash` sits on top of `cldiffv2` and adds a Constantless Difference post-mix
 for the narrow widths plus a T-function salt derived from
@@ -266,7 +266,7 @@ backend (3 s per stage):
 | cldiff v3 | avx512 | 0.153 | 0.307 |
 
 The 16-lane geometry of `cldiffv2` is what pays off: **×5.1** from SCALAR to
-AVX-512 on a single thread and **×2.1** from SCALAR to AVX2. `cldiffv1` and
+AVX-512 on a single thread and **×2.5** from SCALAR to AVX2. `cldiffv1` and
 `cldiffv3` are chained word-at-a-time generators, so they stay flat across
 backends (AVX-512 even loses a little to the wider-vector frequency drop).
 
@@ -370,7 +370,7 @@ API. Математика и побайтовая совместимость с 
 | :--- | :--- | :--- |
 | `cldiffv1` (`cldiff_fast`) | **Самый быстрый НЕкриптографический счётчик** — потоковые вычисления, Монте-Карло, симуляции | Сцепленный перемежённый счётчик: `p` и `g` связаны переносной цепочкой по битовым слоям, поэтому граф состояний — **один цикл длины ровно 2^{2w}** при любой ширине `w`, без транзиентов (доказательство: [`PROOF_V1_CYCLE.md`](PROOF_V1_CYCLE.md)) |
 | `cldiffv2` (`cldiffv2_fast`) | **Блочный генератор** — блок из 512 слов, ядро `cldhash` | Единые **16 лейнов** в любом бэкенде и любой сборке, плюс безусловный feed-forward блока, подмешанный во все выходы; одна геометрия — одни и те же байты из SCALAR, SSE2, AVX2 и AVX-512 |
-| `cldiffv3` (`cldiffv3_fast`) | **Криптостойкий генератор** — ключи, IV, соль | Пять раундов взаимного воздействия (`p ^= x`, `w ^= g`, …) с T-шагами Климова–Шамира `x + (x*x | 5)`; автономное обращение отдельного слова невозможно |
+| `cldiffv3` (`cldiffv3_fast`) | **Криптостойкий генератор** — ключи, IV, соль | Пять раундов взаимного воздействия (`p ^= x`, `w ^= g`, …) с T-шагами Климова–Шамира `x + (x*x \| 5)`; автономное обращение отдельного слова невозможно |
 
 `cldhash` стоит поверх `cldiffv2` и добавляет Constantless Difference
 пост-микс для узких ширин и соль из T-функции, выведенную из
@@ -484,7 +484,7 @@ test_results/         зафиксированные логи и сводные 
 | cldiff v3 | avx512 | 0.153 | 0.307 |
 
 Именно 16-лейновая геометрия `cldiffv2` и даёт выигрыш: **×5.1** от SCALAR к
-AVX-512 на одном потоке и **×2.1** от SCALAR к AVX2. `cldiffv1` и `cldiffv3`
+AVX-512 на одном потоке и **×2.5** от SCALAR к AVX2. `cldiffv1` и `cldiffv3`
 — цепочечные пословные генераторы, поэтому по бэкендам они плоские (на
 AVX-512 даже чуть теряют из-за снижения частоты на широких векторах).
 
