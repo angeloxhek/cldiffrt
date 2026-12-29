@@ -5,180 +5,180 @@ backends: scalar sse2 avx2 avx512
 
 --- backend: scalar -----------------------------------------
 width size     mode      iterations        MB/s       GB/s digest[0:8]      layers
-u8    64 B     raw            75460        19.3      0.019 d296aba74fb345d0 1
-u8    4 KiB    raw             8632       140.4      0.140 ddfa2d6cbbffd878 2
-u8    1 MiB    raw               36       146.7      0.147 3ce477503cc655c9 4
-u8    1 MiB    stream            33       136.8      0.137 3ce477503cc655c9 4
-u8    16 MiB   raw                2       127.7      0.128 a5d744f98ebd71db 5
-u8    16 MiB   stream             2       121.3      0.121 a5d744f98ebd71db 5
-u16   64 B     raw           107212        27.2      0.027 a905ae3e7b5394f4 1
-u16   4 KiB    raw            20670       338.6      0.339 c72d0fe7694adccd 2
-u16   1 MiB    raw               96       399.4      0.399 024994d87569132a 3
-u16   1 MiB    stream            93       387.1      0.387 024994d87569132a 3
-u16   16 MiB   raw                7       396.9      0.397 5f2c04efeb53ecc3 4
-u16   16 MiB   stream             6       354.7      0.355 5f2c04efeb53ecc3 4
-u32   64 B     raw           118656        30.3      0.030 f6f01f726f340ef6 1
-u32   4 KiB    raw            32973       537.0      0.537 b838668cb2a65e26 2
-u32   1 MiB    raw              190       796.8      0.797 e80b51f914a5f4aa 3
-u32   1 MiB    stream           147       614.5      0.615 e80b51f914a5f4aa 3
-u32   16 MiB   raw               12       770.9      0.771 da46984d4b517d17 4
-u32   16 MiB   stream             9       583.3      0.583 da46984d4b517d17 4
-u64   64 B     raw           100282        25.6      0.026 6f95c393bc31fdbe 1
-u64   4 KiB    raw            85860      1405.1      1.405 5c17b2f88d0ef6f4 1
-u64   1 MiB    raw              390      1626.8      1.627 0b9f9be69ecbcf51 3
-u64   1 MiB    stream           258      1076.9      1.077 0b9f9be69ecbcf51 3
-u64   16 MiB   raw               26      1684.3      1.684 a9b8baef732aa0b8 3
-u64   16 MiB   stream            18      1147.7      1.148 a9b8baef732aa0b8 3
+u8    64 B     raw            72072        18.4      0.018 b45fff41f09366cc 1
+u8    4 KiB    raw             7176       117.2      0.117 11ce9d253dced98f 2
+u8    1 MiB    raw               31       129.8      0.130 5a82dd9cf0e4dd9d 4
+u8    1 MiB    stream            30       122.6      0.123 5a82dd9cf0e4dd9d 4
+u8    16 MiB   raw                2       129.1      0.129 2d4e77afb439ccc9 5
+u8    16 MiB   stream             2       125.5      0.126 2d4e77afb439ccc9 5
+u16   64 B     raw            89991        22.9      0.023 95d073a5be6cad82 1
+u16   4 KiB    raw            17024       277.8      0.278 a1bd6b1d93885026 2
+u16   1 MiB    raw               79       328.0      0.328 01355f1c9232c3d2 3
+u16   1 MiB    stream            76       316.8      0.317 01355f1c9232c3d2 3
+u16   16 MiB   raw                5       331.6      0.332 0bb3d0bd7b02368b 4
+u16   16 MiB   stream             5       303.5      0.304 0bb3d0bd7b02368b 4
+u32   64 B     raw            95535        24.3      0.024 b608c694cac3ae35 1
+u32   4 KiB    raw            29160       476.0      0.476 86682765ffc8512a 2
+u32   1 MiB    raw              162       675.7      0.676 bfd890d3cac794b4 3
+u32   1 MiB    stream           144       602.9      0.603 bfd890d3cac794b4 3
+u32   16 MiB   raw               10       657.6      0.658 0290a4f5270ff93a 4
+u32   16 MiB   stream             9       594.9      0.595 0290a4f5270ff93a 4
+u64   64 B     raw           100776        25.6      0.026 008c6af1c5771abe 1
+u64   4 KiB    raw            92964      1511.6      1.512 7a50d6e98fc6d576 1
+u64   1 MiB    raw              360      1507.5      1.508 fa3b9cb2752e3f23 3
+u64   1 MiB    stream           270      1124.1      1.124 fa3b9cb2752e3f23 3
+u64   16 MiB   raw               21      1355.2      1.355 2590d56db57b5768 3
+u64   16 MiB   stream            16      1072.2      1.072 2590d56db57b5768 3
 
 --- backend: sse2 -----------------------------------------
 width size     mode      iterations        MB/s       GB/s digest[0:8]      layers
-u8    64 B     raw           129234        32.8      0.033 d296aba74fb345d0 1
-u8    4 KiB    raw            13708       222.5      0.223 ddfa2d6cbbffd878 2
-u8    1 MiB    raw               54       224.6      0.225 3ce477503cc655c9 4
-u8    1 MiB    stream            48       199.9      0.200 3ce477503cc655c9 4
-u8    16 MiB   raw                4       248.7      0.249 a5d744f98ebd71db 5
-u8    16 MiB   stream             4       211.9      0.212 a5d744f98ebd71db 5
-u16   64 B     raw           141265        36.1      0.036 a905ae3e7b5394f4 1
-u16   4 KiB    raw            27451       447.1      0.447 c72d0fe7694adccd 2
-u16   1 MiB    raw              133       556.8      0.557 024994d87569132a 3
-u16   1 MiB    stream           130       542.9      0.543 024994d87569132a 3
-u16   16 MiB   raw                8       529.3      0.529 5f2c04efeb53ecc3 4
-u16   16 MiB   stream             8       532.2      0.532 5f2c04efeb53ecc3 4
-u32   64 B     raw           155868        39.8      0.040 f6f01f726f340ef6 1
-u32   4 KiB    raw            47851       779.3      0.779 b838668cb2a65e26 2
-u32   1 MiB    raw              255      1057.9      1.058 e80b51f914a5f4aa 3
-u32   1 MiB    stream           228       944.8      0.945 e80b51f914a5f4aa 3
-u32   16 MiB   raw               17      1103.7      1.104 da46984d4b517d17 4
-u32   16 MiB   stream            15       952.9      0.953 da46984d4b517d17 4
-u64   64 B     raw           127764        32.5      0.033 6f95c393bc31fdbe 1
-u64   4 KiB    raw           117720      1912.5      1.913 5c17b2f88d0ef6f4 1
-u64   1 MiB    raw              464      1932.1      1.932 0b9f9be69ecbcf51 3
-u64   1 MiB    stream           336      1408.9      1.409 0b9f9be69ecbcf51 3
-u64   16 MiB   raw               28      1873.5      1.874 a9b8baef732aa0b8 3
-u64   16 MiB   stream            19      1270.7      1.271 a9b8baef732aa0b8 3
+u8    64 B     raw           126200        32.0      0.032 b45fff41f09366cc 1
+u8    4 KiB    raw            14520       237.1      0.237 11ce9d253dced98f 2
+u8    1 MiB    raw               60       250.3      0.250 5a82dd9cf0e4dd9d 4
+u8    1 MiB    stream            53       219.3      0.219 5a82dd9cf0e4dd9d 4
+u8    16 MiB   raw                4       246.5      0.247 2d4e77afb439ccc9 5
+u8    16 MiB   stream             4       213.8      0.214 2d4e77afb439ccc9 5
+u16   64 B     raw           133017        34.0      0.034 95d073a5be6cad82 1
+u16   4 KiB    raw            24308       395.8      0.396 a1bd6b1d93885026 2
+u16   1 MiB    raw              116       483.0      0.483 01355f1c9232c3d2 3
+u16   1 MiB    stream           110       457.4      0.457 01355f1c9232c3d2 3
+u16   16 MiB   raw                8       472.3      0.472 0bb3d0bd7b02368b 4
+u16   16 MiB   stream             7       443.4      0.443 0bb3d0bd7b02368b 4
+u32   64 B     raw           139748        35.7      0.036 b608c694cac3ae35 1
+u32   4 KiB    raw            42560       694.7      0.695 86682765ffc8512a 2
+u32   1 MiB    raw              243      1017.7      1.018 bfd890d3cac794b4 3
+u32   1 MiB    stream           212       884.5      0.885 bfd890d3cac794b4 3
+u32   16 MiB   raw               15       963.9      0.964 0290a4f5270ff93a 4
+u32   16 MiB   stream            13       845.0      0.845 0290a4f5270ff93a 4
+u64   64 B     raw           111800        28.5      0.029 008c6af1c5771abe 1
+u64   4 KiB    raw            98634      1605.3      1.605 7a50d6e98fc6d576 1
+u64   1 MiB    raw              392      1641.9      1.642 fa3b9cb2752e3f23 3
+u64   1 MiB    stream           285      1188.9      1.189 fa3b9cb2752e3f23 3
+u64   16 MiB   raw               22      1471.6      1.472 2590d56db57b5768 3
+u64   16 MiB   stream            18      1147.9      1.148 2590d56db57b5768 3
 
 --- backend: avx2 -----------------------------------------
 width size     mode      iterations        MB/s       GB/s digest[0:8]      layers
-u8    64 B     raw           134620        34.4      0.034 d296aba74fb345d0 1
-u8    4 KiB    raw            15132       245.8      0.246 ddfa2d6cbbffd878 2
-u8    1 MiB    raw               57       237.7      0.238 3ce477503cc655c9 4
-u8    1 MiB    stream            54       222.7      0.223 3ce477503cc655c9 4
-u8    16 MiB   raw                4       248.6      0.249 a5d744f98ebd71db 5
-u8    16 MiB   stream             3       200.3      0.200 a5d744f98ebd71db 5
-u16   64 B     raw           143254        36.3      0.036 a905ae3e7b5394f4 1
-u16   4 KiB    raw            26390       429.5      0.429 c72d0fe7694adccd 2
-u16   1 MiB    raw              132       550.0      0.550 024994d87569132a 3
-u16   1 MiB    stream           137       573.5      0.573 024994d87569132a 3
-u16   16 MiB   raw                9       596.2      0.596 5f2c04efeb53ecc3 4
-u16   16 MiB   stream             9       540.6      0.541 5f2c04efeb53ecc3 4
-u32   64 B     raw           172175        44.0      0.044 f6f01f726f340ef6 1
-u32   4 KiB    raw            57240       936.6      0.937 b838668cb2a65e26 2
-u32   1 MiB    raw              315      1315.7      1.316 e80b51f914a5f4aa 3
-u32   1 MiB    stream           252      1051.9      1.052 e80b51f914a5f4aa 3
-u32   16 MiB   raw               20      1288.2      1.288 da46984d4b517d17 4
-u32   16 MiB   stream            18      1145.1      1.145 da46984d4b517d17 4
-u64   64 B     raw           155476        39.3      0.039 6f95c393bc31fdbe 1
-u64   4 KiB    raw           149760      2436.2      2.436 5c17b2f88d0ef6f4 1
-u64   1 MiB    raw              600      2512.1      2.512 0b9f9be69ecbcf51 3
-u64   1 MiB    stream           408      1702.6      1.703 0b9f9be69ecbcf51 3
-u64   16 MiB   raw               36      2353.4      2.353 a9b8baef732aa0b8 3
-u64   16 MiB   stream            26      1698.9      1.699 a9b8baef732aa0b8 3
+u8    64 B     raw           121800        31.1      0.031 b45fff41f09366cc 1
+u8    4 KiB    raw            14065       230.3      0.230 11ce9d253dced98f 2
+u8    1 MiB    raw               57       234.8      0.235 5a82dd9cf0e4dd9d 4
+u8    1 MiB    stream            51       213.3      0.213 5a82dd9cf0e4dd9d 4
+u8    16 MiB   raw                4       252.1      0.252 2d4e77afb439ccc9 5
+u8    16 MiB   stream             4       221.5      0.221 2d4e77afb439ccc9 5
+u16   64 B     raw           136059        34.8      0.035 95d073a5be6cad82 1
+u16   4 KiB    raw            21660       352.0      0.352 a1bd6b1d93885026 2
+u16   1 MiB    raw              107       445.2      0.445 01355f1c9232c3d2 3
+u16   1 MiB    stream           104       434.5      0.434 01355f1c9232c3d2 3
+u16   16 MiB   raw                8       486.1      0.486 0bb3d0bd7b02368b 4
+u16   16 MiB   stream             7       461.7      0.462 0bb3d0bd7b02368b 4
+u32   64 B     raw           170181        43.5      0.044 b608c694cac3ae35 1
+u32   4 KiB    raw            50504       821.6      0.822 86682765ffc8512a 2
+u32   1 MiB    raw              267      1107.2      1.107 bfd890d3cac794b4 3
+u32   1 MiB    stream           231       967.4      0.967 bfd890d3cac794b4 3
+u32   16 MiB   raw               17      1117.4      1.117 0290a4f5270ff93a 4
+u32   16 MiB   stream            15       949.8      0.950 0290a4f5270ff93a 4
+u64   64 B     raw           150975        38.5      0.038 008c6af1c5771abe 1
+u64   4 KiB    raw           131300      2140.5      2.140 7a50d6e98fc6d576 1
+u64   1 MiB    raw              525      2201.8      2.202 fa3b9cb2752e3f23 3
+u64   1 MiB    stream           344      1429.0      1.429 fa3b9cb2752e3f23 3
+u64   16 MiB   raw               28      1861.1      1.861 2590d56db57b5768 3
+u64   16 MiB   stream            19      1236.9      1.237 2590d56db57b5768 3
 
 --- backend: avx512 -----------------------------------------
 width size     mode      iterations        MB/s       GB/s digest[0:8]      layers
-u8    64 B     raw           122892        31.2      0.031 d296aba74fb345d0 1
-u8    4 KiB    raw            12512       204.4      0.204 ddfa2d6cbbffd878 2
-u8    1 MiB    raw               57       236.1      0.236 3ce477503cc655c9 4
-u8    1 MiB    stream            54       225.1      0.225 3ce477503cc655c9 4
-u8    16 MiB   raw                4       228.9      0.229 a5d744f98ebd71db 5
-u8    16 MiB   stream             4       220.3      0.220 a5d744f98ebd71db 5
-u16   64 B     raw           160426        40.7      0.041 a905ae3e7b5394f4 1
-u16   4 KiB    raw            29224       475.2      0.475 c72d0fe7694adccd 2
-u16   1 MiB    raw              144       594.5      0.594 024994d87569132a 3
-u16   1 MiB    stream           135       563.0      0.563 024994d87569132a 3
-u16   16 MiB   raw                9       600.8      0.601 5f2c04efeb53ecc3 4
-u16   16 MiB   stream             8       521.2      0.521 5f2c04efeb53ecc3 4
-u32   64 B     raw           197800        50.3      0.050 f6f01f726f340ef6 1
-u32   4 KiB    raw            61180      1002.0      1.002 b838668cb2a65e26 2
-u32   1 MiB    raw              344      1432.8      1.433 e80b51f914a5f4aa 3
-u32   1 MiB    stream           285      1190.7      1.191 e80b51f914a5f4aa 3
-u32   16 MiB   raw               22      1438.7      1.439 da46984d4b517d17 4
-u32   16 MiB   stream            18      1146.2      1.146 da46984d4b517d17 4
-u64   64 B     raw           183430        46.7      0.047 6f95c393bc31fdbe 1
-u64   4 KiB    raw           165620      2689.8      2.690 5c17b2f88d0ef6f4 1
-u64   1 MiB    raw              666      2773.4      2.773 0b9f9be69ecbcf51 3
-u64   1 MiB    stream           395      1641.8      1.642 0b9f9be69ecbcf51 3
-u64   16 MiB   raw               41      2746.7      2.747 a9b8baef732aa0b8 3
-u64   16 MiB   stream            28      1827.6      1.828 a9b8baef732aa0b8 3
+u8    64 B     raw           110134        28.0      0.028 b45fff41f09366cc 1
+u8    4 KiB    raw            12348       200.3      0.200 11ce9d253dced98f 2
+u8    1 MiB    raw               45       184.7      0.185 5a82dd9cf0e4dd9d 4
+u8    1 MiB    stream            40       163.6      0.164 5a82dd9cf0e4dd9d 4
+u8    16 MiB   raw                4       206.1      0.206 2d4e77afb439ccc9 5
+u8    16 MiB   stream             3       160.6      0.161 2d4e77afb439ccc9 5
+u16   64 B     raw           116375        29.7      0.030 95d073a5be6cad82 1
+u16   4 KiB    raw            20096       328.7      0.329 a1bd6b1d93885026 2
+u16   1 MiB    raw               97       397.5      0.397 01355f1c9232c3d2 3
+u16   1 MiB    stream            78       325.5      0.325 01355f1c9232c3d2 3
+u16   16 MiB   raw                6       380.2      0.380 0bb3d0bd7b02368b 4
+u16   16 MiB   stream             6       381.2      0.381 0bb3d0bd7b02368b 4
+u32   64 B     raw           160244        40.8      0.041 b608c694cac3ae35 1
+u32   4 KiB    raw            50502       824.9      0.825 86682765ffc8512a 2
+u32   1 MiB    raw              282      1170.4      1.170 bfd890d3cac794b4 3
+u32   1 MiB    stream           222       929.0      0.929 bfd890d3cac794b4 3
+u32   16 MiB   raw               15       965.4      0.965 0290a4f5270ff93a 4
+u32   16 MiB   stream            13       818.4      0.818 0290a4f5270ff93a 4
+u64   64 B     raw           141624        36.2      0.036 008c6af1c5771abe 1
+u64   4 KiB    raw           137200      2245.7      2.246 7a50d6e98fc6d576 1
+u64   1 MiB    raw              560      2339.0      2.339 fa3b9cb2752e3f23 3
+u64   1 MiB    stream           352      1474.9      1.475 fa3b9cb2752e3f23 3
+u64   16 MiB   raw               31      2062.9      2.063 2590d56db57b5768 3
+u64   16 MiB   stream            21      1361.0      1.361 2590d56db57b5768 3
 
 --- digest compatibility (control sum) -----------------------------
 width size     mode    result
-u8    64 B     raw     identical d296aba74fb345d0
-u8    4 KiB    raw     identical ddfa2d6cbbffd878
-u8    1 MiB    raw     identical 3ce477503cc655c9
-u8    1 MiB    stream  identical 3ce477503cc655c9
-u8    16 MiB   raw     identical a5d744f98ebd71db
-u8    16 MiB   stream  identical a5d744f98ebd71db
-u16   64 B     raw     identical a905ae3e7b5394f4
-u16   4 KiB    raw     identical c72d0fe7694adccd
-u16   1 MiB    raw     identical 024994d87569132a
-u16   1 MiB    stream  identical 024994d87569132a
-u16   16 MiB   raw     identical 5f2c04efeb53ecc3
-u16   16 MiB   stream  identical 5f2c04efeb53ecc3
-u32   64 B     raw     identical f6f01f726f340ef6
-u32   4 KiB    raw     identical b838668cb2a65e26
-u32   1 MiB    raw     identical e80b51f914a5f4aa
-u32   1 MiB    stream  identical e80b51f914a5f4aa
-u32   16 MiB   raw     identical da46984d4b517d17
-u32   16 MiB   stream  identical da46984d4b517d17
-u64   64 B     raw     identical 6f95c393bc31fdbe
-u64   4 KiB    raw     identical 5c17b2f88d0ef6f4
-u64   1 MiB    raw     identical 0b9f9be69ecbcf51
-u64   1 MiB    stream  identical 0b9f9be69ecbcf51
-u64   16 MiB   raw     identical a9b8baef732aa0b8
-u64   16 MiB   stream  identical a9b8baef732aa0b8
+u8    64 B     raw     identical b45fff41f09366cc
+u8    4 KiB    raw     identical 11ce9d253dced98f
+u8    1 MiB    raw     identical 5a82dd9cf0e4dd9d
+u8    1 MiB    stream  identical 5a82dd9cf0e4dd9d
+u8    16 MiB   raw     identical 2d4e77afb439ccc9
+u8    16 MiB   stream  identical 2d4e77afb439ccc9
+u16   64 B     raw     identical 95d073a5be6cad82
+u16   4 KiB    raw     identical a1bd6b1d93885026
+u16   1 MiB    raw     identical 01355f1c9232c3d2
+u16   1 MiB    stream  identical 01355f1c9232c3d2
+u16   16 MiB   raw     identical 0bb3d0bd7b02368b
+u16   16 MiB   stream  identical 0bb3d0bd7b02368b
+u32   64 B     raw     identical b608c694cac3ae35
+u32   4 KiB    raw     identical 86682765ffc8512a
+u32   1 MiB    raw     identical bfd890d3cac794b4
+u32   1 MiB    stream  identical bfd890d3cac794b4
+u32   16 MiB   raw     identical 0290a4f5270ff93a
+u32   16 MiB   stream  identical 0290a4f5270ff93a
+u64   64 B     raw     identical 008c6af1c5771abe
+u64   4 KiB    raw     identical 7a50d6e98fc6d576
+u64   1 MiB    raw     identical fa3b9cb2752e3f23
+u64   1 MiB    stream  identical fa3b9cb2752e3f23
+u64   16 MiB   raw     identical 2590d56db57b5768
+u64   16 MiB   stream  identical 2590d56db57b5768
 
 --- MARKDOWN SUMMARY: GB/s by backend ------------------------------
 
 | width | size | mode | scalar GB/s | sse2 GB/s | avx2 GB/s | avx512 GB/s |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| u8 | 64 B | raw | 0.019 | 0.033 | 0.034 | 0.031 |
-| u8 | 4 KiB | raw | 0.140 | 0.223 | 0.246 | 0.204 |
-| u8 | 1 MiB | raw | 0.147 | 0.225 | 0.238 | 0.236 |
-| u8 | 1 MiB | stream | 0.137 | 0.200 | 0.223 | 0.225 |
-| u8 | 16 MiB | raw | 0.128 | 0.249 | 0.249 | 0.229 |
-| u8 | 16 MiB | stream | 0.121 | 0.212 | 0.200 | 0.220 |
-| u16 | 64 B | raw | 0.027 | 0.036 | 0.036 | 0.041 |
-| u16 | 4 KiB | raw | 0.339 | 0.447 | 0.429 | 0.475 |
-| u16 | 1 MiB | raw | 0.399 | 0.557 | 0.550 | 0.594 |
-| u16 | 1 MiB | stream | 0.387 | 0.543 | 0.573 | 0.563 |
-| u16 | 16 MiB | raw | 0.397 | 0.529 | 0.596 | 0.601 |
-| u16 | 16 MiB | stream | 0.355 | 0.532 | 0.541 | 0.521 |
-| u32 | 64 B | raw | 0.030 | 0.040 | 0.044 | 0.050 |
-| u32 | 4 KiB | raw | 0.537 | 0.779 | 0.937 | 1.002 |
-| u32 | 1 MiB | raw | 0.797 | 1.058 | 1.316 | 1.433 |
-| u32 | 1 MiB | stream | 0.615 | 0.945 | 1.052 | 1.191 |
-| u32 | 16 MiB | raw | 0.771 | 1.104 | 1.288 | 1.439 |
-| u32 | 16 MiB | stream | 0.583 | 0.953 | 1.145 | 1.146 |
-| u64 | 64 B | raw | 0.026 | 0.033 | 0.039 | 0.047 |
-| u64 | 4 KiB | raw | 1.405 | 1.913 | 2.436 | 2.690 |
-| u64 | 1 MiB | raw | 1.627 | 1.932 | 2.512 | 2.773 |
-| u64 | 1 MiB | stream | 1.077 | 1.409 | 1.703 | 1.642 |
-| u64 | 16 MiB | raw | 1.684 | 1.874 | 2.353 | 2.747 |
-| u64 | 16 MiB | stream | 1.148 | 1.271 | 1.699 | 1.828 |
+| u8 | 64 B | raw | 0.018 | 0.032 | 0.031 | 0.028 |
+| u8 | 4 KiB | raw | 0.117 | 0.237 | 0.230 | 0.200 |
+| u8 | 1 MiB | raw | 0.130 | 0.250 | 0.235 | 0.185 |
+| u8 | 1 MiB | stream | 0.123 | 0.219 | 0.213 | 0.164 |
+| u8 | 16 MiB | raw | 0.129 | 0.247 | 0.252 | 0.206 |
+| u8 | 16 MiB | stream | 0.126 | 0.214 | 0.221 | 0.161 |
+| u16 | 64 B | raw | 0.023 | 0.034 | 0.035 | 0.030 |
+| u16 | 4 KiB | raw | 0.278 | 0.396 | 0.352 | 0.329 |
+| u16 | 1 MiB | raw | 0.328 | 0.483 | 0.445 | 0.397 |
+| u16 | 1 MiB | stream | 0.317 | 0.457 | 0.434 | 0.325 |
+| u16 | 16 MiB | raw | 0.332 | 0.472 | 0.486 | 0.380 |
+| u16 | 16 MiB | stream | 0.304 | 0.443 | 0.462 | 0.381 |
+| u32 | 64 B | raw | 0.024 | 0.036 | 0.044 | 0.041 |
+| u32 | 4 KiB | raw | 0.476 | 0.695 | 0.822 | 0.825 |
+| u32 | 1 MiB | raw | 0.676 | 1.018 | 1.107 | 1.170 |
+| u32 | 1 MiB | stream | 0.603 | 0.885 | 0.967 | 0.929 |
+| u32 | 16 MiB | raw | 0.658 | 0.964 | 1.117 | 0.965 |
+| u32 | 16 MiB | stream | 0.595 | 0.845 | 0.950 | 0.818 |
+| u64 | 64 B | raw | 0.026 | 0.029 | 0.038 | 0.036 |
+| u64 | 4 KiB | raw | 1.512 | 1.605 | 2.140 | 2.246 |
+| u64 | 1 MiB | raw | 1.508 | 1.642 | 2.202 | 2.339 |
+| u64 | 1 MiB | stream | 1.124 | 1.189 | 1.429 | 1.475 |
+| u64 | 16 MiB | raw | 1.355 | 1.472 | 1.861 | 2.063 |
+| u64 | 16 MiB | stream | 1.072 | 1.148 | 1.237 | 1.361 |
 
 --- MARKDOWN SUMMARY: MB/s (short & medium, one-shot) --------------
 
 | width | size | mode | scalar MB/s | sse2 MB/s | avx2 MB/s | avx512 MB/s |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| u8 | 64 B | raw | 19.3 | 32.8 | 34.4 | 31.2 |
-| u8 | 4 KiB | raw | 140.4 | 222.5 | 245.8 | 204.4 |
-| u16 | 64 B | raw | 27.2 | 36.1 | 36.3 | 40.7 |
-| u16 | 4 KiB | raw | 338.6 | 447.1 | 429.5 | 475.2 |
-| u32 | 64 B | raw | 30.3 | 39.8 | 44.0 | 50.3 |
-| u32 | 4 KiB | raw | 537.0 | 779.3 | 936.6 | 1002.0 |
-| u64 | 64 B | raw | 25.6 | 32.5 | 39.3 | 46.7 |
-| u64 | 4 KiB | raw | 1405.1 | 1912.5 | 2436.2 | 2689.8 |
+| u8 | 64 B | raw | 18.4 | 32.0 | 31.1 | 28.0 |
+| u8 | 4 KiB | raw | 117.2 | 237.1 | 230.3 | 200.3 |
+| u16 | 64 B | raw | 22.9 | 34.0 | 34.8 | 29.7 |
+| u16 | 4 KiB | raw | 277.8 | 395.8 | 352.0 | 328.7 |
+| u32 | 64 B | raw | 24.3 | 35.7 | 43.5 | 40.8 |
+| u32 | 4 KiB | raw | 476.0 | 694.7 | 821.6 | 824.9 |
+| u64 | 64 B | raw | 25.6 | 28.5 | 38.5 | 36.2 |
+| u64 | 4 KiB | raw | 1511.6 | 1605.3 | 2140.5 | 2245.7 |
 
-sink: 0x0000000000000059
+sink: 0x000000000000000a
 PASS: 96 measurements, 4 backend(s), all digests identical (cldhashrt u8/u16/u32/u64)

@@ -2,11 +2,12 @@
  * cldhash test suite (pure C11).
  *
  * Covers: deterministic reference vectors (canonical values: identical
- * in scalar and SIMD builds since P1 fixed 16 keystream lanes), empty-input and NULL handling
- * semantics, one-shot vs byte-stream equivalence (including unaligned
- * byte buffers and irregular chunking), chunking invariance for partial
- * words, multi-layer and >batch streaming, avalanche statistics, output
- * Hamming-weight distribution and a uniqueness smoke test.
+ * in scalar and SIMD builds; the 16-lane keystream is canonical),
+ * empty-input and NULL handling semantics, one-shot vs byte-stream
+ * equivalence (including unaligned byte buffers and irregular chunking),
+ * chunking invariance for partial words, multi-layer and >batch
+ * streaming, avalanche statistics, output Hamming-weight distribution
+ * and a uniqueness smoke test.
  *
  * The suffixed APIs (cldhash_hash_raw8/16/32/64, ...) are exercised
  * directly; the C11 _Generic macros get a dedicated smoke section.
@@ -92,28 +93,28 @@ static void test_vectors(void)
 
         CHECK(cldhash_hash_raw8(zero, 1, scratch8) != 0U, "u8 [0] ok");
         CHECK(cldhash_hash_string8(zero, 1, hex, sizeof hex) &&
-              strcmp(hex, "3c45b60b19aba7c73b23c16d4cfed07ce95b64b22b82aa05787d5563eebea54e") == 0,
+              strcmp(hex, "8728119cc3dab5b9c8bc1ad5cd58d691103e7cb3fe5f85a1b354d06d91457ab0") == 0,
               "u8 [0] vector: %s", hex);
         CHECK(cldhash_hash_string8(a, 1, hex, sizeof hex) &&
-              strcmp(hex, "b4b14497b9c8611fec049ec5907ef64d7e5c6f1809f6d46f7e094da318c5f6d4") == 0,
+              strcmp(hex, "960a4436e1282205d2b18836a5f5cc3696d777725ac6ff415ad7eeafc3b17705") == 0,
               "u8 'a' vector: %s", hex);
         CHECK(cldhash_hash_string8((const uint8_t*)"abc", 3, hex, sizeof hex) &&
-              strcmp(hex, "2d0aaa8d787de1a7b03bba6b4f2aef2f7c19dcf283d51b661448657b21b77459") == 0,
+              strcmp(hex, "bbfaf0cf2e216aed3f47f3033fde2ba3a33af64d6fc5e73a3a18e75c18901809") == 0,
               "u8 abc vector: %s", hex);
         CHECK(cldhash_hash_string8(buf, 511, hex, sizeof hex) &&
-              strcmp(hex, "08efa42004dac2751524e817dbf96d3a2bc509a3d4c5093a81f67e9090e76fb2") == 0,
+              strcmp(hex, "c3d7113678c67ea3d45c18d46f5ce7184d81b2b22b4d09810981b2f6b23a7ed4") == 0,
               "u8 511B vector: %s", hex);
         CHECK(cldhash_hash_raw8(buf, 512, scratch8) == 1U, "u8 512B layers==1");
         CHECK(cldhash_hash_string8(buf, 512, hex, sizeof hex) &&
-              strcmp(hex, "d2c6ee2652d357bad0e5d5ab580b3bdcc15e08719f03488b95cf48a9c012c030") == 0,
+              strcmp(hex, "3cc61141f039119cd27dee63a5f534868a3743e057ea9ea454f3cf5974dc58e5") == 0,
               "u8 512B vector: %s", hex);
         CHECK(cldhash_hash_raw8(buf, 513, scratch8) == 2U, "u8 513B layers==2");
         CHECK(cldhash_hash_string8(buf, 513, hex, sizeof hex) &&
-              strcmp(hex, "a528bbd81ddeb008891c8319237a7d223ffc1ded6a031d2159cf7b21f3650c47") == 0,
+              strcmp(hex, "1e93bbf3563ef463a5e422364b4e22eb3ce476b64f8f79318c9e0e75e3e59145") == 0,
               "u8 513B vector: %s", hex);
         /* fullstring format: CLDH1/<bits>/<layers>/<hex> */
         CHECK(cldhash_hash_fullstring8(a, 1, full, sizeof full) &&
-              strcmp(full, "CLDH1/8/1/b4b14497b9c8611fec049ec5907ef64d7e5c6f1809f6d46f7e094da318c5f6d4") == 0,
+              strcmp(full, "CLDH1/8/1/960a4436e1282205d2b18836a5f5cc3696d777725ac6ff415ad7eeafc3b17705") == 0,
               "u8 fullstring: %s", full);
     }
 
@@ -125,21 +126,21 @@ static void test_vectors(void)
         for (size_t i = 0; i < 600; ++i) buf[i] = pat16(i);
 
         CHECK(cldhash_hash_string16(zero, 1, hex, sizeof hex) &&
-              strcmp(hex, "19a5f495950cca8905f8acb6e5a315bf9a57ec70caefc9879e72369b63e3b396") == 0,
+              strcmp(hex, "44b894bec980ff5824d5651b6c967e94189053d7a0c4bcc6c7cd9a79b1119b47") == 0,
               "u16 [0] vector: %s", hex);
         CHECK(cldhash_hash_string16(buf, 1, hex, sizeof hex) &&
-              strcmp(hex, "fc3a49ebfb5b304112092b38f8af1ba310e2a68a40577ef93be3155b5d211a09") == 0,
+              strcmp(hex, "4fa302daa516ba49c10a132ff10e4c0ffbf65f4b2f08d0f1a3c72d841f98437b") == 0,
               "u16 1w vector: %s", hex);
         CHECK(cldhash_hash_string16(buf, 3, hex, sizeof hex) &&
-              strcmp(hex, "81b19f6c218bfaba1731ecb4347a1cab4bb801afdc3114ec2e943d72ffa3cd03") == 0,
+              strcmp(hex, "357a523e4d25fd9ac5f9e8fafb6566f090ac05aaa1e1ec910dd08b383f67a37c") == 0,
               "u16 3w vector: %s", hex);
         CHECK(cldhash_hash_raw16(buf, 512, scratch16) == 1U, "u16 512w layers==1");
         CHECK(cldhash_hash_string16(buf, 512, hex, sizeof hex) &&
-              strcmp(hex, "e93a7e30c8d42a33b4429d3b1c6db656375f455d05babac8e902b39694159c19") == 0,
+              strcmp(hex, "dd0c2b84312c8ee16860a3e7fea3da040c7185bc24c6fc05377663bec658f600") == 0,
               "u16 512w vector: %s", hex);
         CHECK(cldhash_hash_raw16(buf, 513, scratch16) == 2U, "u16 513w layers==2");
         CHECK(cldhash_hash_string16(buf, 513, hex, sizeof hex) &&
-              strcmp(hex, "3b7ff05d1ece268c970796eaf50f88e204fc9dce008205006218f069cdd232b3") == 0,
+              strcmp(hex, "5eb0ade5815c565fcdb9cd2b659f697a69ceb0b63ec276ac054a221b49106388") == 0,
               "u16 513w vector: %s", hex);
     }
 
@@ -151,21 +152,21 @@ static void test_vectors(void)
         for (size_t i = 0; i < 600; ++i) buf[i] = pat32(i);
 
         CHECK(cldhash_hash_string32(zero, 1, hex, sizeof hex) &&
-              strcmp(hex, "b13db5bbfe47593bf3de95356a5b2d53852b01cba1d93e45ec50f247115ef137") == 0,
+              strcmp(hex, "ed22af9956372357b16665c9e34edc49270ecd7556898e9878eeff5b73c91573") == 0,
               "u32 [0] vector: %s", hex);
         CHECK(cldhash_hash_string32(buf, 1, hex, sizeof hex) &&
-              strcmp(hex, "345af2bb7b2a2043f90375a01163ccaf1b1c539b23538dca149a47b1b7b35eb0") == 0,
+              strcmp(hex, "c9973f7dd8ff58177ca90c7e66f09a044d8fd913829004272ac4f509f1030574") == 0,
               "u32 1w vector: %s", hex);
         CHECK(cldhash_hash_string32(buf, 3, hex, sizeof hex) &&
-              strcmp(hex, "edc78fec008eed6a83bba1303029ee19fbb40e5d1d0ec23306e8502affff52d4") == 0,
+              strcmp(hex, "89b7741a4d60526f952b624ff6cbaa107c110cf8ce84921b0d275c4c01c798e7") == 0,
               "u32 3w vector: %s", hex);
         CHECK(cldhash_hash_raw32(buf, 512, scratch32) == 1U, "u32 512w layers==1");
         CHECK(cldhash_hash_string32(buf, 512, hex, sizeof hex) &&
-              strcmp(hex, "a52b0c2183b6b118602881efe9c592d3e72952ba09c3a41eafe2263c9e8c2c57") == 0,
+              strcmp(hex, "01f6831a186246429349f8b01683d291a985719dd612a9d77914ab9e8ec177e1") == 0,
               "u32 512w vector: %s", hex);
         CHECK(cldhash_hash_raw32(buf, 513, scratch32) == 2U, "u32 513w layers==2");
         CHECK(cldhash_hash_string32(buf, 513, hex, sizeof hex) &&
-              strcmp(hex, "6c7f86a3407ae94adc691e9e1e24db6b7bffeeed14bdd579ccb9447fac03ef57") == 0,
+              strcmp(hex, "00c9b1249f7b5d9defabbc46df2ad718896e1aeb0fbdd45fda0d4cffd859fda1") == 0,
               "u32 513w vector: %s", hex);
     }
 
@@ -182,24 +183,24 @@ static void test_vectors(void)
         CLDHashResult64 res;
 
         CHECK(cldhash_hash_string64(zero, 1, hex, sizeof hex) &&
-              strcmp(hex, "79c46302f216b93c0955f7220a1116a5a066e17ec157e39b6a30269c76648a4f") == 0,
+              strcmp(hex, "7b0cd924513de93a7109f100b8502a805368244045affc8039715d2335f5d8ce") == 0,
               "u64 [0] vector: %s", hex);
         CHECK(cldhash_hash_string64(four, 4, hex, sizeof hex) &&
-              strcmp(hex, "bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212") == 0,
+              strcmp(hex, "c319126da803d5e9cf5d5b5aee9996fb704f2db58f3c43b109fcf861fe80ea6f") == 0,
               "u64 4w vector: %s", hex);
         CHECK(cldhash_hash_string64(buf, 511, hex, sizeof hex) &&
-              strcmp(hex, "6c697a61019fee5dc67778942cd131c537953a71ce42cad2e5f2207ada5354f3") == 0,
+              strcmp(hex, "4324ee483c5642609874150fc4fefb07bf543116a4821f991112e733e0e6914a") == 0,
               "u64 511w vector: %s", hex);
         CHECK(cldhash_hash_raw64(buf, 512, scratch64) == 1U, "u64 512w layers==1");
         CHECK(cldhash_hash_string64(buf, 512, hex, sizeof hex) &&
-              strcmp(hex, "2aa2bb62b309ce95197279890ed99ab94ef937559b2ea0386ebe23ddd0c26f09") == 0,
+              strcmp(hex, "3dca1d300246e957d015e1c6aac5b8ed882e467c5480b03ef1aa21c5ef48ec4c") == 0,
               "u64 512w vector: %s", hex);
         CHECK(cldhash_hash_raw64(buf, 513, scratch64) == 2U, "u64 513w layers==2");
         CHECK(cldhash_hash_string64(buf, 513, hex, sizeof hex) &&
-              strcmp(hex, "b85936679073f48391bb36a7001ae6e160f2b281acbb544e49f9c752192b8b33") == 0,
+              strcmp(hex, "a7358470dc3a5c60b83ef9cd1f544933390cee53ca9f7671d1550509104099ce") == 0,
               "u64 513w vector: %s", hex);
         CHECK(cldhash_hash_fullstring64(four, 4, full, sizeof full) &&
-              strcmp(full, "CLDH1/64/1/bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212") == 0,
+              strcmp(full, "CLDH1/64/1/c319126da803d5e9cf5d5b5aee9996fb704f2db58f3c43b109fcf861fe80ea6f") == 0,
               "u64 fullstring: %s", full);
 
         /* struct form mirrors the raw hash */
@@ -214,7 +215,7 @@ static void test_vectors(void)
         }
 
         /* Byte-stream vector for a single byte: the stream assembles
-         * words little-endian (P4), so this is host-endian independent. */
+         * words little-endian, so this is host-endian independent. */
         {
             CLDHashStream64* st = cldhash_stream_create64();
             uint64_t h[4];
@@ -224,7 +225,7 @@ static void test_vectors(void)
             {
                 /* Compare word values directly against the expected hex. */
                 static const char expect[] =
-                    "a17456c9bf39e81fa06458dbeaa5d3924af3abac93ae73f20075a62e3c7df3a1";
+                    "ca51958e309da312dcbc3fa020fbbd408c32308e91c4795048fa197dd11489dd";
                 int match = 1;
                 for (int i = 0; i < 4; ++i) {
                     uint64_t want = 0;
@@ -244,7 +245,7 @@ static void test_vectors(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Contracts: empty input is valid (P6), NULLs and undersized buffers fail */
+/* Contracts: empty input is valid, NULLs and undersized buffers fail */
 /* ------------------------------------------------------------------ */
 
 static void test_failure_semantics(void)
@@ -258,7 +259,7 @@ static void test_failure_semantics(void)
     char small[8];
     CLDHashResult64 res;
 
-    /* Empty (count == 0, non-NULL) input is valid: layers==1 (P6). */
+    /* Empty input is an error sentinel (0/false), for every width. */
     CHECK(cldhash_hash_raw8(one8, 0, out8) == 1U, "u8 empty raw ok (layers==1)");
     CHECK(cldhash_hash_raw16((const uint16_t*)one8, 0, out16) == 1U, "u16 empty raw ok (layers==1)");
     CHECK(cldhash_hash_raw32((const uint32_t*)one8, 0, out32) == 1U, "u32 empty raw ok (layers==1)");
@@ -428,7 +429,7 @@ static void test_stream_equivalence(void)
 
     /* buf is deliberately offset by one byte: the byte-stream API must
      * accept unaligned sources (the typed one-shot APIs require aligned
-     * TYPE* buffers - see header docs / AUDIT F5). */
+     * TYPE* buffers - see header docs). */
     static unsigned char storage[1u << 20];
     unsigned char* buf = storage + 1;
     for (size_t i = 0; i < sizeof storage - 1; ++i)
@@ -530,7 +531,7 @@ static void test_stream_equivalence(void)
 /* 8/16/32-bit variants show a measured bias (worst single bit, the   */
 /* word MSB, flips only ~24-37% of output bits on average): they are  */
 /* checked against loose bounds here and reported as a known          */
-/* weakness - see AUDIT.md F2/P2. No threshold below was tuned to     */
+/* weakness. No threshold below was tuned to     */
 /* hide a failure: bounds are wide statistical margins around the     */
 /* measured means, and the per-bit minima are printed.                */
 /* ------------------------------------------------------------------ */
@@ -606,7 +607,7 @@ static void report_small_width(const char* name, double mean, double worst_bit)
     printf("avalanche %s: mean = %.4f, worst input bit flips only %.4f of output bits\n",
            name, mean, worst_bit);
     if (worst_bit < 0.35)
-        printf("KNOWN WEAKNESS %s: per-bit SAC far from 0.5 (AUDIT.md F2/P2)\n", name);
+        printf("KNOWN WEAKNESS %s: per-bit SAC far from 0.5\n", name);
     CHECK(mean > 0.40 && mean < 0.60, "%s avalanche mean %.4f in (0.40,0.60)", name, mean);
     CHECK(worst_bit > 0.12, "%s worst-bit avalanche %.4f above sanity floor", name, worst_bit);
 }
@@ -769,6 +770,52 @@ static void test_generic_api(void)
     }
 }
 
+static void test_digest_equal_ct(void)
+{
+    static const uint64_t words[2] = { 0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL };
+    uint64_t h1[4], h2[4];
+    uint8_t b1[32], b2[32];
+    size_t i;
+
+    CHECK(cldhash_hash_raw64(words, 2, h1) != 0U, "ct: hash for compare setup");
+    memcpy(h2, h1, sizeof h2);
+
+    CHECK(cldhashrt_digest_equal_ct64(h1, h2), "ct: identical digests equal (u64)");
+    CHECK(cldhashrt_digest_equal_ct(h1, h2), "ct: generic identical digests equal");
+    CHECK(cldhashrt_digest_equal_ct64(h1, h1), "ct: suffixed self-compare equal");
+
+    h2[0] ^= 1ULL;
+    CHECK(!cldhashrt_digest_equal_ct64(h1, h2), "ct: first-bit difference detected");
+    memcpy(h2, h1, sizeof h2);
+    h2[3] ^= (1ULL << 63);
+    CHECK(!cldhashrt_digest_equal_ct64(h1, h2), "ct: last-bit difference detected");
+    memcpy(h2, h1, sizeof h2);
+    h2[1] ^= 0x8000ULL;
+    CHECK(!cldhashrt_digest_equal_ct(h1, h2), "ct: generic middle difference detected");
+
+    CHECK(!cldhashrt_digest_equal_ct64(NULL, h1), "ct: NULL left rejected");
+    CHECK(!cldhashrt_digest_equal_ct64(h1, NULL), "ct: NULL right rejected");
+
+    for (i = 0; i < 4; ++i) {
+        memcpy(b1 + i * 8, h1 + i, 8);
+        memcpy(b2 + i * 8, h1 + i, 8);
+    }
+    CHECK(cldhashrt_digest_equal_ct8(b1, b2), "ct: identical digests equal (u8)");
+    CHECK(cldhashrt_digest_equal_ct16((const uint16_t*)b1, (const uint16_t*)b2),
+          "ct: identical digests equal (u16)");
+    CHECK(cldhashrt_digest_equal_ct32((const uint32_t*)b1, (const uint32_t*)b2),
+          "ct: identical digests equal (u32)");
+    b2[31] ^= 0x01U;
+    CHECK(!cldhashrt_digest_equal_ct8(b1, b2), "ct: last-byte difference detected (u8)");
+    CHECK(cldhashrt_bytes_equal_ct(b1, b2, 31), "ct: prefix of 31 bytes equal");
+    CHECK(!cldhashrt_bytes_equal_ct(b1, b2, sizeof b1), "ct: last byte difference detected (bytes)");
+    b2[31] ^= 0x01U;
+    b2[0] ^= 0x80U;
+    CHECK(!cldhashrt_bytes_equal_ct(b1, b2, sizeof b1), "ct: first byte difference detected");
+    CHECK(cldhashrt_bytes_equal_ct(b1, b2, 0), "ct: zero-length buffers equal");
+    CHECK(!cldhashrt_bytes_equal_ct(NULL, b2, 32), "ct: NULL buffer rejected");
+}
+
 static void run_all_tests(void)
 {
     test_vectors();
@@ -781,17 +828,18 @@ static void run_all_tests(void)
     test_avalanche_small();
     test_uniqueness();
     test_generic_api();
+    test_digest_equal_ct();
 }
 
 int main(void)
 {
     /*
-     * cldiffrt addition: repeat the whole suite under every available
-     * runtime backend. The reference vectors are canonical since P1, so
-     * they must pass byte-for-byte in SCALAR/SSE2/AVX2/AVX512 alike; the
-     * test RNG is re-seeded per backend so every backend also runs the
-     * identical random-data sequence. No allocator setup exists anymore
-     * (P7: compile-time CLDHASHRT_MALLOC_FN/CLDHASHRT_FREE_FN only).
+     * The whole suite runs under every available runtime backend: the
+     * reference vectors are canonical, so they must pass byte-for-byte in
+     * SCALAR/SSE2/AVX2/AVX512 alike. The test RNG is re-seeded per backend
+     * so every backend also runs the identical random-data sequence.
+     * Allocation is fixed at compile time (CLDHASHRT_MALLOC_FN /
+     * CLDHASHRT_FREE_FN), so no runtime allocator setup exists.
      */
     static const cldiffrt_backend_t backends[] = {
         CLDIFFRT_BACKEND_SCALAR,

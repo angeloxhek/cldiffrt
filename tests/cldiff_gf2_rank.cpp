@@ -1,3 +1,6 @@
+// cldiff_gf2_rank.cpp - CLDiff algebraic topology / GF(2) matrix-rank test.
+// Usage: cldiff_gf2_rank
+
 #include <iostream>
 #include <iomanip>
 #include <vector>
@@ -280,10 +283,12 @@ static Verdict run_section1_topology() {
     // Фиксируем p и независимо варьируем каждое из остальных слов состояния
     // (g, w, x по отдельности). Доля испытаний, в которых изменилось выходное
     // значение p', измеряет прямую зависимость p' от соответствующего слова:
-    //   - В v1: p_{n+1} зависит только от p_n => dep(g) == 0.0.
-    //     Это означает, что каждый цикл состояний (p, g) имеет длину, КРАТНУЮ 2^w,
-    //     но для forward secrecy это структурное предупреждение [WARN], так как
-    //     координата p однозначно обращается подъёмом Гензеля.
+    //   - В v1: переход состояния сцепляет p и g переносной цепочкой по
+    //     битовым слоям (interleaved counter, см. PROOF_V1_CYCLE.md):
+    //     p_{n+1} зависит от младших битов g, цикл состояний един и имеет
+    //     длину ровно 2^{2w}. v1 остаётся быстрым НЕкриптографическим ГПСЧ
+    //     (см. шапку cldiffrt.h): сцепление здесь — структурное свойство
+    //     перехода, не криптостойкость выхода.
     //   - В v2 и v3: p обновляется с участием остальных слов => сцепление обязательно,
     //     автономность p здесь являлась бы ошибкой [FAIL].
     // ------------------------------------------------------------------------
@@ -332,10 +337,12 @@ static Verdict run_section1_topology() {
     }
 
     // Вердикты по 1B-a:
-    // - v1: автономность p (dep_g == 0) является ожидаемым свойством архитектуры v1,
-    //       но получает статус WARN из-за обратимости p по Гензелю (forward secrecy).
+    // - v1: сцепление p с g (dep_g > 0 на 64 битах и на 8-битной редукции) —
+    //       проектное свойство перехода v1 (полный цикл 2^{2w}); отсутствие
+    //       сцепления означало бы дрейф от спецификации v1 [FAIL].
     // - v2, v3: все три слова (g, w, x) должны нетривиально влиять на p' (> 99.9% на 64 битах).
-    const Verdict v_1b_v1 = (v1_dep64_g == 0.0 && v1_p_auto_8bit) ? Verdict::WARN : Verdict::FAIL;
+    const bool v1_p_coupled_8bit = !v1_p_auto_8bit;
+    const Verdict v_1b_v1 = (v1_dep64_g > 0.0 && v1_p_coupled_8bit) ? Verdict::OK : Verdict::FAIL;
     const Verdict v_1b_v2 = (v2_dep64_g > 0.999 && v2_dep64_w > 0.999 && v2_dep64_x > 0.999)
         ? Verdict::OK : Verdict::FAIL;
     const Verdict v_1b_v3 = (v3_dep64_g > 0.999 && v3_dep64_w > 0.999 && v3_dep64_x > 0.999)
@@ -350,9 +357,9 @@ static Verdict run_section1_topology() {
     std::cout << std::fixed << std::setprecision(2);
     std::cout << "         v1<uint64_t>: dep(p'|g)=" << (v1_dep64_g * 100.0) << "% (8-бит: "
         << (v1_p_auto_8bit ? "0.00%" : ">0%") << ")"
-        << " -> координата p автономна (длина каждого цикла кратна 2^w,\n"
-        << "                       но p обратима подъёмом Гензеля) -> "
-        << verdict_str(v_1b_v1) << "\n";
+        << " -> координата p сцеплена с g переносной цепочкой (v1: некриптографический ГПСЧ;\n"
+        << "                       единый цикл состояний длины 2^{2w}, см. PROOF_V1_CYCLE.md) -> "
+        << ((v1_dep64_g > 0.0 && v1_p_coupled_8bit) ? "[INFO]" : "[FAIL]") << "\n";
     std::cout << "         v2<uint64_t>: dep(p'|g)=" << (v2_dep64_g * 100.0)
         << "% | dep(p'|w)=" << (v2_dep64_w * 100.0)
         << "% | dep(p'|x)=" << (v2_dep64_x * 100.0)
@@ -457,13 +464,11 @@ static Verdict run_section1_topology() {
     const double flajolet_expected_cycle_nodes = std::sqrt(3.14159265358979323846 * N_STATES / 2.0);
     const double flajolet_expected_cycles = 0.5 * std::log(static_cast<double>(N_STATES));
 
-    // Проверяем, что длина каждого цикла состояний в 8-битной редукции v1 кратна 2^8 = 256,
-    // а доля Garden-of-Eden лежит в окрестности 1/e (~36.79%).
-    bool all_cycles_mult_256 = !cycle_lengths.empty();
-    for (uint32_t len : cycle_lengths) {
-        if (len == 0 || (len % 256u) != 0u) all_cycles_mult_256 = false;
-    }
-    const bool graph_ok = all_cycles_mult_256 && (goe_pct >= 34.0) && (goe_pct <= 40.0);
+    // Проверяем, что функциональный граф перехода v1 на 8-битной редукции —
+    // перестановка из единого цикла полной длины 2^16 = 65536: ровно один
+    // цикл, Garden-of-Eden вершин нет (см. PROOF_V1_CYCLE.md).
+    const bool graph_ok = (cycle_lengths.size() == 1u) &&
+        (cycle_lengths[0] == 65536u) && (deg0_count == 0);
     const Verdict v_1b_graph = graph_ok ? Verdict::OK : Verdict::FAIL;
     sec_verdict = merge_verdict(sec_verdict, v_1b_graph);
 
@@ -479,7 +484,7 @@ static Verdict run_section1_topology() {
     std::cout << "         [INFO: справочное сравнение со случайным отображением Флажоле-Одлижко, не критерий]:\n";
     std::cout << "           ожид. вершин на циклах ~ " << std::setprecision(1) << flajolet_expected_cycle_nodes
         << ", ожид. число циклов ~ " << flajolet_expected_cycles << "\n";
-    std::cout << "         Длины циклов (кратны 2^8 = 256): ";
+    std::cout << "         Длины циклов (единый полный цикл 2^16): ";
     for (size_t i = 0; i < cycle_lengths.size(); ++i) {
         std::cout << cycle_lengths[i] << (i + 1 < cycle_lengths.size() ? ", " : "");
     }

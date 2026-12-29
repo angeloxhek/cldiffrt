@@ -17,7 +17,7 @@
  *     switch reads CLDIFFRT_BACKEND_SCALAR, so a cold start can never
  *     raise SIGILL (no CPUID, no inline assembly, no <cpuid.h>).
  *   - Allocation is compile-time only (CLDHASHRT_MALLOC_FN /
- *     CLDHASHRT_FREE_FN, P7): there are no allocator globals and no
+ *     CLDHASHRT_FREE_FN): there are no allocator globals and no
  *     set_allocators() entry point anywhere in the library.
  *
  * Requirements:

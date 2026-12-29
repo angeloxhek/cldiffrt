@@ -1,12 +1,13 @@
 /*
- * CLDiffRT - AVX2 backend (x86/x64 SIMD lane width 8).
+ * CLDiffRT - AVX2 backend (256-bit vectors, 4x uint64_t per register).
  *
  * Purpose:
- *   Instantiates the byte-exact PRNG kernels of the original cldiff.h
- *   compiled with -mavx2 (GCC/Clang) or /arch:AVX2 (MSVC), so the v2
- *   block generator runs 8 lanes wide while v1/v3 remain bit-identical
- *   to the scalar reference. On non-x86 targets this unit compiles as a
- *   thin alias over the scalar kernels (CLDIFFRT_SIMD_ALIAS).
+ *   Instantiates the byte-exact PRNG kernels of the Constantless Difference
+ *   cldiff family compiled with -mavx2 (GCC/Clang) or /arch:AVX2 (MSVC).
+ *   The v2 lane loop keeps its fixed 16 algorithm lanes and is vectorized
+ *   four words at a time; v1/v3 remain bit-identical to the scalar
+ *   reference. On non-x86 targets this unit compiles as a thin alias over
+ *   the scalar kernels (CLDIFFRT_SIMD_ALIAS).
  *
  * Role in the cldiffrt architecture:
  *   Publishes cldiffrt_avx2_vt; selected only through an explicit
@@ -42,19 +43,15 @@ const cldiffrt_backend_vt cldiffrt_avx2_vt = {
     &cldiffrt_scalar_cldiffv3_fast8,
     &cldiffrt_scalar_cldiffv3_fast16,
     &cldiffrt_scalar_cldiffv3_fast32,
-    &cldiffrt_scalar_cldiffv3_fast64,
-    &cldiffrt_scalar_cldiffv2_fast8_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast16_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast32_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast64_fixed16
+    &cldiffrt_scalar_cldiffv3_fast64
 };
 
 #else /* native AVX2 build */
 
 /*
- * AVX2: the original lane selection falls through to 8 lanes (32-byte
- * alignment) whenever no AVX512 feature macro is visible - exactly what
- * -mavx2 produces.
+ * AVX2: the lane arrays keep their fixed 16 algorithm lanes (32-byte
+ * alignment) and the compiler vectorizes them with 256-bit registers -
+ * exactly what -mavx2 produces.
  */
 #define CLDIFFRT_BACKEND avx2
 #define CLDIFFRT_BACKEND_DEFINED 1
@@ -74,11 +71,7 @@ const cldiffrt_backend_vt cldiffrt_avx2_vt = {
     &cldiffrt_avx2_cldiffv3_fast8,
     &cldiffrt_avx2_cldiffv3_fast16,
     &cldiffrt_avx2_cldiffv3_fast32,
-    &cldiffrt_avx2_cldiffv3_fast64,
-    &cldiffrt_avx2_cldiffv2_fast8_fixed16,
-    &cldiffrt_avx2_cldiffv2_fast16_fixed16,
-    &cldiffrt_avx2_cldiffv2_fast32_fixed16,
-    &cldiffrt_avx2_cldiffv2_fast64_fixed16
+    &cldiffrt_avx2_cldiffv3_fast64
 };
 
 #endif /* CLDIFFRT_SIMD_ALIAS */

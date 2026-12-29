@@ -1,16 +1,36 @@
 /*
- * CLDiffRT - Runtime-Dispatched Constant-Free PRNG Family (v3.0)
+ * CLDiffRT - Runtime-Dispatched Constantless Difference Cryptography Family
+ * (v3.0)
  * Author: angeloxhek, 2026
  *
  * Description:
  *   cldiffrt is the multi-file, runtime-dispatched descendant of the original
- *   single-header cldiff PRNG family. It preserves 100% mathematical and
- *   bit-exact compatibility with the reference cldiff / cldiffv2 / cldiffv3
- *   streams while moving the choice of the SIMD accelerator OUT of the
- *   library: the host OS or application selects the active backend at
+ *   single-header Constantless Difference library
+ *   (https://github.com/angeloxhek/cldiff). It preserves 100% mathematical
+ *   and bit-exact compatibility with the reference cldiff / cldiffv2 /
+ *   cldiffv3 streams while moving the choice of the SIMD accelerator OUT of
+ *   the library: the host OS or application selects the active backend at
  *   runtime through a tiny pure-C API. The library itself contains ZERO
  *   inline assembly, never includes <cpuid.h> / <intrin.h> and never
  *   probes the CPU on its own (no CPUID), so it stays 100% freestanding.
+ *
+ * Roles by design:
+ *   - cldiff (v1): fast scalar-per-call NON-cryptographic PRNG for
+ *     simulations, games, noise and tests where cryptographic strength is
+ *     not required. The two-word state transition is an interleaved
+ *     counter: a coupled carry chain over the bit layers of both words,
+ *     which is a single cycle of length exactly 2^{2w} over the whole
+ *     state space for every seed (see PROOF_V1_CYCLE.md).
+ *   - cldiffv2: high-throughput block SIMD-oriented cryptographic PRNG for
+ *     streaming large volumes, keystreams, encryption and hashing. The
+ *     block layout is fixed at 16 lanes in every build, so the output
+ *     stream is identical for scalar, SSE2, AVX2 and AVX-512 targets, and
+ *     every output word carries a mandatory feed-forward XOR with a word
+ *     derived once per block from the common header state. cldhashrt runs
+ *     on this same generator.
+ *   - cldiffv3: scalar-per-call fully cryptographic PRNG, designed so that
+ *     obtaining a single value outperforms generating a whole v2 block at
+ *     comparable cryptographic strength.
  *
  * Role in the cldiffrt architecture:
  *   - This header is the public, stable API of the library: backend
@@ -28,15 +48,18 @@
  *
  * Mathematical guarantees:
  *   - Formulas, rounds, constants and reference test vectors are byte-for-
- *     byte identical to the original cldiff/cldhash sources - including the
- *     upstream P1-P8 changeset (uint16-safe CLDIFF_H_MUL wrapping
- *     multiplications, bit-identical) - and every backend produces the
- *     exact same output stream (verified by tests/cldiff_backend_equiv_test).
- *   - The reference cldiffv2 stream uses the pinned 8-lane geometry of the
- *     upstream default configuration. In addition, the canonical fixed
- *     16-lane generators cldiffv2_fast*_fixed16 are exported for the
- *     cldhash keystream: their lane count is part of the algorithm, so all
- *     backends and all lane configurations hash identically (P1).
+ *     byte identical to the original Constantless Difference cldiff/cldhash
+ *     sources, and every backend produces the exact same output stream
+ *     (verified by tests/cldiff_backend_equiv_test).
+ *   - cldiffv2 uses one fixed 16-lane block geometry with the unconditional
+ *     per-block feed-forward word in every backend: the lane count and the
+ *     feed-forward are part of the algorithm, so scalar, SSE2, AVX2 and
+ *     AVX-512 are bit-identical to each other and to the single-header
+ *     reference, and cldhashrt digests match everywhere.
+ *   - All multiplies go through a width-safe wrapping helper (uint64_t
+ *     widening, low bits kept), so no signed-overflow UB exists at any
+ *     width, and the block output argument is tested without ever forming
+ *     &out[0] on a potentially null pointer.
  *
  * Compilation requirements:
  *   - Library units: plain C11 (or C++17/C++20 for the .inc bodies), and
@@ -169,13 +192,11 @@
 /* Fixed v2 block size - identical to the original CLDIFF_H_V2_BLOCK_SIZE. */
 #define CLDIFFRT_V2_BLOCK_SIZE 512
 
-/* Algorithmic lane counts of cldiffv2 (part of the math, see above):
- *   DEFAULT   - 8 lanes, the upstream reference/AVX2 configuration that
- *               produces the published cldiffv2 stream;
- *   CANONICAL - 16 lanes, the fixed count behind cldiffv2_fast*_fixed16
- *               and every cldhash digest (CLDHASHRT_H_CANONICAL_LANES). */
-#define CLDIFFRT_V2_DEFAULT_LANES   8
-#define CLDIFFRT_V2_CANONICAL_LANES 16
+/* Algorithmic lane count of cldiffv2: fixed at 16 in every backend and
+ * every compile-time configuration. The lane count is part of the math -
+ * the block state fold sums exactly this many lane states - so it is API,
+ * not a tuning knob. */
+#define CLDIFFRT_V2_LANES 16
 
 #ifdef __cplusplus
 extern "C" {
@@ -213,8 +234,9 @@ const char* cldiffrt_backend_name(cldiffrt_backend_t backend);
 int cldiffrt_backend_available(cldiffrt_backend_t backend);
 
 /* ------------------------------------------------------------------------- */
-/* PRNG entry points - identical names/semantics to the original cldiff.h,   */
-/* but routed through the runtime dispatcher (see cldiffrt_dispatch.c).      */
+/* PRNG entry points - identical names and semantics to the single-header   */
+/* Constantless Difference cldiff.h, routed through the runtime dispatcher   */
+/* (see src/cldiffrt_dispatch.c).                                           */
 /* ------------------------------------------------------------------------- */
 
 /* v1 - 2-word lightweight scalar generator (safe wrappers). */
@@ -229,7 +251,7 @@ uint16_t cldiff_fast16(uint16_t* pp, uint16_t* gp);
 uint32_t cldiff_fast32(uint32_t* pp, uint32_t* gp);
 uint64_t cldiff_fast64(uint64_t* pp, uint64_t* gp);
 
-/* v2 - 512-element SIMD block generator (safe wrappers). */
+/* v2 - 512-element, 16-lane SIMD block generator (safe wrappers). */
 void cldiffv2_8 (uint8_t*  pp, uint8_t*  gp, uint8_t*  wp, uint8_t*  xp,
                  uint8_t*  out_ptr);
 void cldiffv2_16(uint16_t* pp, uint16_t* gp, uint16_t* wp, uint16_t* xp,
@@ -248,23 +270,6 @@ void cldiffv2_fast32(uint32_t* pp, uint32_t* gp, uint32_t* wp, uint32_t* xp,
                      uint32_t* out_ptr);
 void cldiffv2_fast64(uint64_t* pp, uint64_t* gp, uint64_t* wp, uint64_t* xp,
                      uint64_t* out_ptr);
-
-/*
- * v2 - fixed 16-lane canonical kernels (hot-loop, no NULL checks).
- * Identical math to the 8-lane reference v2 above with the algorithmic
- * lane count pinned at 16 - the canonical keystream of cldhash (upstream
- * cldiff.h CLDIFF_DEFINE_V2_FAST_FUNC(..., 16, _fixed16), P1). Same
- * names as the original single-header, routed through the same runtime
- * backend switch.
- */
-void cldiffv2_fast8_fixed16 (uint8_t*  pp, uint8_t*  gp, uint8_t*  wp,
-                             uint8_t*  xp, uint8_t*  out_ptr);
-void cldiffv2_fast16_fixed16(uint16_t* pp, uint16_t* gp, uint16_t* wp,
-                             uint16_t* xp, uint16_t* out_ptr);
-void cldiffv2_fast32_fixed16(uint32_t* pp, uint32_t* gp, uint32_t* wp,
-                             uint32_t* xp, uint32_t* out_ptr);
-void cldiffv2_fast64_fixed16(uint64_t* pp, uint64_t* gp, uint64_t* wp,
-                             uint64_t* xp, uint64_t* out_ptr);
 
 /* v3 - 5-round deep-mixing scalar generator (safe wrappers). */
 uint8_t  cldiffv3_8 (uint8_t*  pp, uint8_t*  gp, uint8_t*  wp, uint8_t*  xp);
@@ -304,21 +309,25 @@ namespace cldiffrt_detail {
         cldiffv2_fast64(p, g, w, x, out);
     }
 
-    inline void call_v2_fixed16(uint8_t* p, uint8_t* g, uint8_t* w, uint8_t* x,
-                                uint8_t* out) noexcept {
-        cldiffv2_fast8_fixed16(p, g, w, x, out);
+    /* Null test for the block output argument that never forms &out[0] on
+     * a possibly-null pointer: arrays are never null, pointers are compared
+     * directly. */
+    template <typename T>
+    CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE bool v2_out_is_null_impl(
+        T* p, std::true_type) noexcept {
+        return p == nullptr;
     }
-    inline void call_v2_fixed16(uint16_t* p, uint16_t* g, uint16_t* w,
-                                uint16_t* x, uint16_t* out) noexcept {
-        cldiffv2_fast16_fixed16(p, g, w, x, out);
+
+    template <typename T, size_t N>
+    CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE bool v2_out_is_null_impl(
+        T (&)[N], std::false_type) noexcept {
+        return false;
     }
-    inline void call_v2_fixed16(uint32_t* p, uint32_t* g, uint32_t* w,
-                                uint32_t* x, uint32_t* out) noexcept {
-        cldiffv2_fast32_fixed16(p, g, w, x, out);
-    }
-    inline void call_v2_fixed16(uint64_t* p, uint64_t* g, uint64_t* w,
-                                uint64_t* x, uint64_t* out) noexcept {
-        cldiffv2_fast64_fixed16(p, g, w, x, out);
+
+    template <typename T>
+    CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE bool v2_out_is_null(T&& out) noexcept {
+        using RawT = typename std::remove_reference<T>::type;
+        return v2_out_is_null_impl(out, typename std::is_pointer<RawT>::type());
     }
 
     template <typename Ty> struct v1_dispatch;
@@ -370,7 +379,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE Ty cldiff_fast(Ty* CLDIFFRT_H_RESTRI
 template <
     typename Ty,
     typename OutT,
-    size_t Lanes = CLDIFFRT_V2_DEFAULT_LANES,
+    size_t Lanes = CLDIFFRT_V2_LANES,
     typename std::enable_if<std::is_integral<Ty>::value && std::is_unsigned<Ty>::value, int>::type = 0
 >
 CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE void cldiffv2_fast(
@@ -393,17 +402,13 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE void cldiffv2_fast(
         !std::is_array<RawOutT>::value || (sizeof(RawOutT) == CLDIFFRT_V2_BLOCK_SIZE * sizeof(Ty)),
         "cldiffv2: output array byte size must be 512 * sizeof(Ty)."
         );
-    /* cldiffrt exposes the reference lane count (8) and the canonical
-     * cldhash count (16); both are runtime-dispatched, never probed. */
+    /* The 16-lane geometry is part of the algorithm, not a tuning knob. */
     static_assert(
-        Lanes == CLDIFFRT_V2_DEFAULT_LANES || Lanes == CLDIFFRT_V2_CANONICAL_LANES,
-        "cldiffv2: Lanes must be CLDIFFRT_V2_DEFAULT_LANES (8) or CLDIFFRT_V2_CANONICAL_LANES (16)."
+        Lanes == CLDIFFRT_V2_LANES,
+        "cldiffv2: Lanes must be CLDIFFRT_V2_LANES (16) - the lane count is part of the algorithm."
         );
 
-    if constexpr (Lanes == CLDIFFRT_V2_CANONICAL_LANES)
-        cldiffrt_detail::call_v2_fixed16(pp, gp, wp, xp, &out[0]);
-    else
-        cldiffrt_detail::call_v2(pp, gp, wp, xp, &out[0]);
+    cldiffrt_detail::call_v2(pp, gp, wp, xp, &out[0]);
 }
 
 template <
@@ -432,7 +437,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE Ty cldiff(Ty* CLDIFFRT_H_RESTRICT pp
 template <
     typename Ty,
     typename OutT,
-    size_t Lanes = CLDIFFRT_V2_DEFAULT_LANES,
+    size_t Lanes = CLDIFFRT_V2_LANES,
     typename std::enable_if<std::is_integral<Ty>::value && std::is_unsigned<Ty>::value, int>::type = 0
 >
 CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE void cldiffv2(
@@ -442,7 +447,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE void cldiffv2(
     Ty* CLDIFFRT_H_RESTRICT xp,
     OutT&& out
 ) noexcept {
-    if (!pp || !gp || !wp || !xp) return;
+    if (!pp || !gp || !wp || !xp || cldiffrt_detail::v2_out_is_null(out)) return;
     cldiffv2_fast<Ty, OutT, Lanes>(pp, gp, wp, xp, static_cast<OutT&&>(out));
 }
 
@@ -464,7 +469,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE Ty cldiffv3(
 #endif /* __cplusplus */
 
 /* ------------------------------------------------------------------------- */
-/* C11 _Generic aliases - same surface as the original cldiff.h.             */
+/* C11 _Generic aliases - the same surface as the single-header cldiff.h.    */
 /* ------------------------------------------------------------------------- */
 #if !defined(__cplusplus) && defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 
@@ -492,7 +497,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE Ty cldiffv3(
             uint16_t: cldiffv2_fast16, \
             uint32_t: cldiffv2_fast32, \
             uint64_t: cldiffv2_fast64  \
-        )((pp), (gp), (wp), (xp), &(out)[0]); \
+        )((pp), (gp), (wp), (xp), (out)); \
     } while (0)
 
 #define cldiffv2(pp, gp, wp, xp, out) do { \
@@ -505,7 +510,7 @@ CLDIFFRT_H_CONSTEXPR CLDIFFRT_H_FORCEINLINE Ty cldiffv3(
             uint16_t: cldiffv2_16, \
             uint32_t: cldiffv2_32, \
             uint64_t: cldiffv2_64  \
-        )((pp), (gp), (wp), (xp), &(out)[0]); \
+        )((pp), (gp), (wp), (xp), (out)); \
     } while (0)
 
 #define cldiffv3_fast(pp, gp, wp, xp) _Generic((*(pp)), \

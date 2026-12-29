@@ -1,6 +1,6 @@
 # CLDiffRT benchmark environment (recorded once, at run_1_linux_kvm)
 
-date_utc:      2026-12-28T00:39:53Z
+date_utc:      2026-12-29T08:45:00Z
 uname:         Linux 6.1.158+ x86_64 GNU/Linux
 kernel:        6.1.158+
 virtualization: kvm

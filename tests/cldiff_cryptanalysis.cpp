@@ -1,4 +1,7 @@
-// test5.cpp — Продвинутый криптоаналитический и структурный пакет тестирования CLDiff (v1, v2, v3)
+// cldiff_cryptanalysis.cpp - advanced cryptanalysis suite for CLDiff v1/v2/v3.
+// Usage: cldiff_cryptanalysis [--quick]
+//
+// Продвинутый криптоаналитический и структурный пакет тестирования CLDiff (v1, v2, v3)
 // Включает:
 //   0. Самопроверку математики (2-адический подъём Гензеля для T-функции, FWHT, биномиальное распределение и хи-квадрат).
 //   1. Строгий условный BIC (Bit Independence Criterion) для фиксированных граничных входных бит (LSB/MID/MSB).
@@ -6,8 +9,10 @@
 //   3. Точный спектр Уолша-Адамара (Exhaustive FWHT на редуцированной 8-битной модели 2^16) и 64-битный линейный анализ Мацуи по каждому слову.
 //   4. Точный комбинаторный анализ прообразов 1- и 2-шагового выхода на редуцированной модели 2^16 (uint8_t).
 //   5. Проверка восстановления состояния на 8-битных срезах (2^16 для v1/v2, 2^24 для v3) по перехвату 5 байт (40 бит).
-//   6. Анализ обратимости полного состояния (Full-State Inversion Analysis): обратимость p_1 -> p_0 в v1,
-//      небиективность шага g_0 -> g_1 при известном p_1 (36.8% Garden-of-Eden и коллизии) и разрушение T-функции в v2/v3.
+//   6. Анализ обратимости полного состояния (Full-State Inversion Analysis): перестановочность
+//      перехода состояния v1 (единый цикл 2^{2w} без Garden-of-Eden), разрушение автономной
+//      атаки Гензеля сцеплением (p, g) и точная инверсия сцепленного перехода; небиективность
+//      подъёма Гензеля в v2/v3 при полной компрометации состояния.
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -847,63 +852,95 @@ static bool test_state_recovery_slices() {
 // 6. АНАЛИЗ ОБРАТИМОСТИ ПОЛНОГО СОСТОЯНИЯ (FULL-STATE INVERSION & COLLISION ANALYSIS)
 // ============================================================================
 // Математически строгая проверка в модели полной компрометации пост-состояния S_1:
-//   6A. В v1 переход p_1 = p_0 + (p_0^2 | 5) автономен и обратим по Гензелю (100% восстановление p_0 из p_1).
-//       Однако переход g_0 -> g_1 даже при ПОЛНОСТЬЮ ИЗВЕСТНОМ p_1 включает правые сдвиги g += (g >> s1) ^ (g >> s2),
-//       разрушающие биективность T-функции! На полном переборе всех 2^16 = 65 536 значений g_0 в v1<uint16_t>
-//       доказываем, что при известном (p_1, g_1):
-//         - ~36.8% состояний g_1 вообще не имеют прообразов (Garden-of-Eden);
-//         - ~63.2% реальных переходов (p_0, g_0) -> (p_1, g_1) имеют >= 2 коллизирующих пред-состояний g_0' != g_0!
-//   6B. В v2 и v3 за счёт перекрёстной инъекции (p ^= x, w ^= g) даже знание ПОЛНОГО пост-состояния (p_1, g_1, w_1, x_1)
-//       и снятие финального XOR перед подъёмом Гензеля не позволяет обратить (p_0, w_0) (0 успехов).
+//   6A. В v1 переход состояния — перестановка полного пространства 2^{2w} (единый цикл,
+//       PROOF_V1_CYCLE.md): Garden-of-Eden состояний нет, неоднозначных переходов нет —
+//       при известном (p_1, g_1) прообраз (p_0, g_0) существует и единственен. Проверяем
+//       исчерпывающе на 8-битной редукции (все 2^16 состояний: ровно один прообраз у
+//       каждого состояния) и на срезе v1<uint16_t> с фиксированным p_0 (отображение
+//       g_0 -> g_1 также биективно).
+//   6B. Автономной атаки Гензеля на сцепленный переход v1 не существует: инверсия
+//       «автономного счётчика» invert_tfunc64(p_1, 5) не восстанавливает p_0 (0 успехов).
+//       Точная инверсия сцепленного перехода по обратной ступени (PROOF_V1_CYCLE.md)
+//       восстанавливает (p_0, g_0) всегда — как у любого ГПСЧ с перестановочным
+//       переходом состояния. В v2 и v3 за счёт перекрёстной инъекции (p ^= x, w ^= g)
+//       даже знание ПОЛНОГО пост-состояния (p_1, g_1, w_1, x_1) и снятие финального
+//       XOR перед подъёмом Гензеля не позволяет обратить (p_0, w_0) (0 успехов).
+
+// Обратная ступень сцепленного перехода v1 (PROOF_V1_CYCLE.md): перебор длины
+// переносной цепочки t = 0..63; в истинном прообразе наименьший нулевой бит
+// произведения p_0 & g_0 равен ровно t (при q = p_0 & g_0 = ~0ULL — случай t = 63).
+static void invert_v1_step64(uint64_t p1, uint64_t g1, uint64_t& p0_out, uint64_t& g0_out) {
+    for (int t = 0; t < 64; ++t) {
+        const uint64_t carry_mask = (t == 63) ? ~0ULL : ((2ULL << t) - 1ULL);
+        const uint64_t cand_p = p1 ^ carry_mask;
+        const uint64_t cand_g = g1 ^ (carry_mask & cand_p);
+        const uint64_t nq = ~(cand_p & cand_g);
+        const bool ok = (nq == 0) ? (t == 63) : (std::countr_zero(nq) == t);
+        if (ok) {
+            p0_out = cand_p;
+            g0_out = cand_g;
+            return;
+        }
+    }
+    p0_out = p1; // недостижимо при корректном переходе
+    g0_out = g1;
+}
 
 static bool test_full_state_inversion_analysis(uint64_t trials) {
     std::cout << "\n=== 6. Анализ обратимости при полной компрометации состояния S_1 (Full-State Inversion) ===\n";
     bool all_ok = true;
 
-    // 6A. Полный комбинаторный анализ обращения g_0 -> g_1 при известном (p_1, g_1) на модели v1<uint16_t>
+    // 6A. Исчерпывающая проверка перестановочности перехода v1 на 8-битной редукции:
+    // каждое из 2^16 состояний имеет ровно один прообраз (перестановка без
+    // Garden-of-Eden), и на срезе v1<uint16_t> с фиксированным p_0 отображение
+    // g_0 -> g_1 биективно.
+    constexpr uint32_t N8 = 65536U;
+    std::vector<uint16_t> preimage_count8(N8, 0);
+    for (uint32_t s = 0; s < N8; ++s) {
+        uint8_t p = static_cast<uint8_t>(s >> 8);
+        uint8_t g = static_cast<uint8_t>(s);
+        (void)cldiff_fast(&p, &g);
+        ++preimage_count8[(static_cast<uint32_t>(p) << 8) | g];
+    }
+    uint32_t goe8 = 0, ambig8 = 0;
+    uint16_t max8 = 0;
+    for (uint32_t s = 0; s < N8; ++s) {
+        if (preimage_count8[s] == 0) ++goe8;
+        if (preimage_count8[s] >= 2) ++ambig8;
+        if (preimage_count8[s] > max8) max8 = preimage_count8[s];
+    }
+
     constexpr uint32_t N16 = 65536U;
-    uint16_t p0_fixed = 0x9E37U;
-    uint16_t p1_fixed = p0_fixed, g_dummy = 0;
-    (void)cldiff_fast(&p1_fixed, &g_dummy);
-
-    std::vector<uint16_t> g1_of_g0(N16, 0);
-    std::vector<uint16_t> preimage_count(N16, 0);
-
+    const uint16_t p0_fixed = 0x9E37U;
+    std::vector<uint16_t> preimage_count16(N16, 0);
     for (uint32_t g0 = 0; g0 < N16; ++g0) {
         uint16_t p = p0_fixed;
         uint16_t g = static_cast<uint16_t>(g0);
         (void)cldiff_fast(&p, &g);
-        g1_of_g0[g0] = g;
-        ++preimage_count[g];
+        ++preimage_count16[g];
     }
-
-    uint32_t goe_states = 0;
-    uint32_t ambiguous_transitions = 0; // сколько реальных стартовых g0 имеют двойников g0' != g0 с тем же (p1, g1)
-    uint16_t max_colliding_g0 = 0;
-
+    uint32_t goe16 = 0;
+    uint16_t max16 = 0;
     for (uint32_t g = 0; g < N16; ++g) {
-        if (preimage_count[g] == 0) ++goe_states;
-        if (preimage_count[g] > max_colliding_g0) max_colliding_g0 = preimage_count[g];
-    }
-    for (uint32_t g0 = 0; g0 < N16; ++g0) {
-        if (preimage_count[g1_of_g0[g0]] >= 2) ++ambiguous_transitions;
+        if (preimage_count16[g] == 0) ++goe16;
+        if (preimage_count16[g] > max16) max16 = preimage_count16[g];
     }
 
-    double goe_pct = 100.0 * static_cast<double>(goe_states) / static_cast<double>(N16);
-    double ambig_pct = 100.0 * static_cast<double>(ambiguous_transitions) / static_cast<double>(N16);
-    bool ok_6a = (goe_pct > 34.0 && goe_pct < 40.0) && (ambig_pct > 55.0);
+    const bool ok_6a = (goe8 == 0 && ambig8 == 0 && max8 == 1) && (goe16 == 0 && max16 == 1);
     if (!ok_6a) all_ok = false;
 
-    std::cout << "  [6A | v1: Полный компромисс (p_1, g_1) на 16-бит срезе g_0]:\n";
-    std::cout << "       Автономный счётчик p_1 -> p_0 обратим по Гензелю (100%), НО отображение g_0 -> g_1 небиективно:\n";
-    std::cout << "       Garden-of-Eden (0 прообразов g_0): " << std::fixed << std::setprecision(2) << goe_pct << "% | "
-        << "Неоднозначных переходов (>=2 коллизий g_0): " << ambig_pct << "% (max=" << max_colliding_g0 << ") "
+    std::cout << "  [6A | v1: Полный компромисс (p_1, g_1), переход — перестановка]:\n";
+    std::cout << "       8-бит редукция (все 2^16 состояний): Garden-of-Eden " << goe8
+        << " | состояний с несколькими прообразами " << ambig8 << " (max=" << max8 << ") | "
+        << "срез u16 при фикс. p_0: Garden-of-Eden " << goe16 << " (max=" << max16 << ") "
         << (ok_6a ? "[OK]\n" : "[FAIL]\n");
 
-    // 6B. 64-битный тест: проверка 100% обратимости p_1 -> p_0 в v1 против 0% обратимости (p_1, g_1, w_1, x_1) -> (p_0, w_0) в v2/v3
+    // 6B. 64-битный тест: автономная атака Гензеля не восстанавливает p_0 в v1 (сцепление),
+    // точная инверсия сцепленного перехода восстанавливает (p_0, g_0) всегда;
     // даже когда атакующий снимает перекрёстный XOR последнего раунда (p_1 ^ x_1, w_1 ^ g_1) перед подъёмом Гензеля!
     uint64_t rng = 0xFEDCBA9876543210ULL;
-    uint64_t v1_p0_recovered = 0;
+    uint64_t v1_hensel_recovered = 0;
+    uint64_t v1_coupled_recovered = 0;
     uint64_t v2_p0_recovered = 0, v2_w0_recovered = 0;
     uint64_t v3_p0_recovered = 0, v3_w0_recovered = 0;
     alignas(64) uint64_t blk[CLDIFFRT_V2_BLOCK_SIZE];
@@ -911,11 +948,15 @@ static bool test_full_state_inversion_analysis(uint64_t trials) {
     for (uint64_t t = 0; t < trials; ++t) {
         uint64_t p0 = splitmix64(rng), g0 = splitmix64(rng), w0 = splitmix64(rng), x0 = splitmix64(rng);
 
-        // v1: p_1 -> p_0 обязан восстанавливаться на 100%
+        // v1: автономная инверсия Гензеля не восстанавливает p_0 (сцепление (p, g));
+        // точная инверсия сцепленного перехода восстанавливает (p_0, g_0) всегда.
         {
             uint64_t p1 = p0, g1 = g0;
             (void)cldiff_fast(&p1, &g1);
-            if (invert_tfunc64(p1, 5ULL) == p0) ++v1_p0_recovered;
+            if (invert_tfunc64(p1, 5ULL) == p0) ++v1_hensel_recovered;
+            uint64_t rp = 0, rg = 0;
+            invert_v1_step64(p1, g1, rp, rg);
+            if (rp == p0 && rg == g0) ++v1_coupled_recovered;
         }
         // v2: атакующий знает всё пост-состояние (p2, g2, w2, x2) и пытается обратить T-функцию напрямую и со снятием XOR
         {
@@ -940,13 +981,14 @@ static bool test_full_state_inversion_analysis(uint64_t trials) {
         }
     }
 
-    bool ok_6b = (v1_p0_recovered == trials) &&
+    bool ok_6b = (v1_hensel_recovered == 0) && (v1_coupled_recovered == trials) &&
         (v2_p0_recovered == 0 && v2_w0_recovered == 0) &&
         (v3_p0_recovered == 0 && v3_w0_recovered == 0);
     if (!ok_6b) all_ok = false;
 
-    std::cout << "  [6B | 64-битная инверсия Гензеля при известном пост-состоянии (N=" << trials << ")]:\n";
-    std::cout << "       v1 (автономный p_1 -> p_0): " << v1_p0_recovered << "/" << trials << " (100% обратимость счётчика p)\n";
+    std::cout << "  [6B | 64-битная инверсия при известном пост-состоянии (N=" << trials << ")]:\n";
+    std::cout << "       v1 (атака Гензеля по автономному счётчику): " << v1_hensel_recovered << "/" << trials
+        << " | v1 (точная инверсия сцепленного перехода): " << v1_coupled_recovered << "/" << trials << "\n";
     std::cout << "       v2 (сцепленный (p,g,w,x) -> (p_0, w_0)): p_0=" << v2_p0_recovered << "/" << trials
         << ", w_0=" << v2_w0_recovered << "/" << trials << "\n";
     std::cout << "       v3 (5-раундовый (p,g,w,x) -> (p_0, w_0)): p_0=" << v3_p0_recovered << "/" << trials
@@ -962,10 +1004,8 @@ static bool test_full_state_inversion_analysis(uint64_t trials) {
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
-#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
-#endif
 #endif
 
     bool quick_mode = false;

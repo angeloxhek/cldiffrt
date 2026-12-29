@@ -1,12 +1,13 @@
 /*
- * CLDiffRT - AVX-512 backend (x86/x64 SIMD lane width 16).
+ * CLDiffRT - AVX-512 backend (512-bit vectors, 8x uint64_t per register).
  *
  * Purpose:
- *   Instantiates the byte-exact PRNG kernels of the original cldiff.h
- *   compiled with -mavx512f -mavx512dq -mavx512bw -mavx512vl (GCC/Clang)
- *   or /arch:AVX512 (MSVC), so the v2 block generator runs 16 lanes wide
- *   while v1/v3 remain bit-identical to the scalar reference. On non-x86
- *   targets this unit compiles as a thin alias over the scalar kernels
+ *   Instantiates the byte-exact PRNG kernels of the Constantless Difference
+ *   cldiff family compiled with -mavx512f -mavx512dq -mavx512bw -mavx512vl
+ *   (GCC/Clang) or /arch:AVX512 (MSVC). The v2 lane loop keeps its fixed
+ *   16 algorithm lanes and is vectorized eight words at a time; v1/v3
+ *   remain bit-identical to the scalar reference. On non-x86 targets this
+ *   unit compiles as a thin alias over the scalar kernels
  *   (CLDIFFRT_SIMD_ALIAS).
  *
  * Role in the cldiffrt architecture:
@@ -44,11 +45,7 @@ const cldiffrt_backend_vt cldiffrt_avx512_vt = {
     &cldiffrt_scalar_cldiffv3_fast8,
     &cldiffrt_scalar_cldiffv3_fast16,
     &cldiffrt_scalar_cldiffv3_fast32,
-    &cldiffrt_scalar_cldiffv3_fast64,
-    &cldiffrt_scalar_cldiffv2_fast8_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast16_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast32_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast64_fixed16
+    &cldiffrt_scalar_cldiffv3_fast64
 };
 
 #else /* native AVX-512 build */
@@ -76,11 +73,7 @@ const cldiffrt_backend_vt cldiffrt_avx512_vt = {
     &cldiffrt_avx512_cldiffv3_fast8,
     &cldiffrt_avx512_cldiffv3_fast16,
     &cldiffrt_avx512_cldiffv3_fast32,
-    &cldiffrt_avx512_cldiffv3_fast64,
-    &cldiffrt_avx512_cldiffv2_fast8_fixed16,
-    &cldiffrt_avx512_cldiffv2_fast16_fixed16,
-    &cldiffrt_avx512_cldiffv2_fast32_fixed16,
-    &cldiffrt_avx512_cldiffv2_fast64_fixed16
+    &cldiffrt_avx512_cldiffv3_fast64
 };
 
 #endif /* CLDIFFRT_SIMD_ALIAS */

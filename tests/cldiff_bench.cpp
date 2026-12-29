@@ -1,3 +1,10 @@
+// cldiff_bench.cpp - CLDiff v1/v2/v3 throughput + thread scaling benchmark.
+// Usage: cldiff_bench [p g w x [duration_sec] [num_threads]]
+//
+// The same six stages (v1/v2/v3 x single-thread/multi-thread) run under every
+// runtime backend this machine can execute; each stage reports the measured
+// throughput and the backend it was measured on.
+
 #include <iostream>
 #include <iomanip>
 #include <cstdint>
@@ -19,6 +26,7 @@
 #define COMPILER_BARRIER() std::atomic_thread_fence(std::memory_order_seq_cst)
 
 #include "cldiffrt.h"
+#include "test_backend_probe.h"
 
 static_assert((CLDIFFRT_V2_BLOCK_SIZE& (CLDIFFRT_V2_BLOCK_SIZE - 1)) == 0,
     "CLDIFFRT_V2_BLOCK_SIZE must be a power of 2.");
@@ -363,12 +371,33 @@ int main(int argc, char* argv[]) {
     std::cout << "Запуск комплексного бенчмарка CLDiff (Output-Equivalent Throughput)\n";
     std::cout << "Доступно логических ядер процессу: " << max_threads << " | Длительность этапа: " << duration << " сек.\n";
 
-    run_benchmark("CLDiff v1 (Single-Thread)", factory_v1, 1, duration, avail_cpus);
-    run_benchmark<CLDIFFRT_V2_BLOCK_SIZE>("CLDiff v2 (Single-Thread)", factory_v2, 1, duration, avail_cpus);
-    run_benchmark("CLDiff v3 (Single-Thread)", factory_v3, 1, duration, avail_cpus);
-    run_benchmark("CLDiff v1 (Multi-Thread)", factory_v1, max_threads, duration, avail_cpus);
-    run_benchmark<CLDIFFRT_V2_BLOCK_SIZE>("CLDiff v2 (Multi-Thread)", factory_v2, max_threads, duration, avail_cpus);
-    run_benchmark("CLDiff v3 (Multi-Thread)", factory_v3, max_threads, duration, avail_cpus);
+    static const struct {
+        cldiffrt_backend_t backend;
+        const char* name;
+    } backends[] = {
+        { CLDIFFRT_BACKEND_SCALAR, "SCALAR" },
+        { CLDIFFRT_BACKEND_SSE2,   "SSE2"   },
+        { CLDIFFRT_BACKEND_AVX2,   "AVX2"   },
+        { CLDIFFRT_BACKEND_AVX512, "AVX512" }
+    };
 
+    for (const auto& be : backends) {
+        if (!cldiffrt_test_backend_usable(be.backend) ||
+            cldiffrt_set_backend(be.backend) != 0)
+            continue;
+
+        std::cout << "\n####################################################################\n";
+        std::cout << "###  Рантайм-бэкенд: " << be.name << "\n";
+        std::cout << "####################################################################\n";
+
+        run_benchmark("CLDiff v1 (Single-Thread)", factory_v1, 1, duration, avail_cpus);
+        run_benchmark<CLDIFFRT_V2_BLOCK_SIZE>("CLDiff v2 (Single-Thread)", factory_v2, 1, duration, avail_cpus);
+        run_benchmark("CLDiff v3 (Single-Thread)", factory_v3, 1, duration, avail_cpus);
+        run_benchmark("CLDiff v1 (Multi-Thread)", factory_v1, max_threads, duration, avail_cpus);
+        run_benchmark<CLDIFFRT_V2_BLOCK_SIZE>("CLDiff v2 (Multi-Thread)", factory_v2, max_threads, duration, avail_cpus);
+        run_benchmark("CLDiff v3 (Multi-Thread)", factory_v3, max_threads, duration, avail_cpus);
+    }
+
+    (void)cldiffrt_set_backend(CLDIFFRT_BACKEND_SCALAR);
     return 0;
 }

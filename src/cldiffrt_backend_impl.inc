@@ -2,13 +2,13 @@
  * CLDiffRT - Backend implementation body (shared by all ISA backends).
  *
  * Purpose:
- *   Verbatim port of the mathematical kernels of the original single-header
+ *   Verbatim port of the mathematical kernels of the Constantless Difference
  *   cldiff.h (v1 / cldiffv2 / cldiffv3, widths u8/u16/u32/u64) in a form
  *   that can be instantiated once per backend translation unit. THIS FILE
  *   IS NOT STANDALONE: the including backend unit must define
  *       #define CLDIFFRT_BACKEND <scalar|sse2|avx2|avx512>
- *   before the #include, and may predefine CLDIFF_H_NOSIMD /
- *   CLDIFF_H_NOAVX to cap the v2 SIMD lane width.
+ *   before the #include, and may predefine CLDIFF_H_NOSIMD for scalar
+ *   code-generation hints (the lane geometry stays fixed at 16).
  *
  * Role in the cldiffrt architecture:
  *   src/cldiffrt_scalar.c, src/cldiffrt_sse2.c, src/cldiffrt_avx2.c and
@@ -19,11 +19,14 @@
  *
  * Mathematical guarantees:
  *   Formulas, rounds, shift distances and constants are byte-for-byte the
- *   original cldiff.h code (including the upstream P1-P8 changeset: the
- *   uint16-safe CLDIFF_H_MUL wrapping multiply and the fixed 16-lane
- *   cldiffv2_fast*_fixed16 kernels used by the cldhash keystream) - only
- *   the exported symbol names differ. Every backend therefore produces
- *   bit-identical streams.
+ *   original cldiff.h code - only the exported symbol names differ:
+ *     - v1 is the interleaved-counter generator whose state transition is a
+ *       single cycle of length exactly 2^{2w} (PROOF_V1_CYCLE.md);
+ *     - v2 is the block generator with a fixed 16-lane geometry and an
+ *       unconditional per-block feed-forward word;
+ *     - v3 is the deep-mixing per-call generator; its multiplies go through
+ *       the width-safe CLDIFF_H_MUL wrapper.
+ *   Every backend therefore produces bit-identical streams.
  *
  * Compilation requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
@@ -47,13 +50,6 @@
 #define CLDIFFRT_FN_I(BASE, WIDTH, BACKEND) cldiffrt_##BACKEND##_##BASE##WIDTH
 #define CLDIFFRT_FN_X(BASE, WIDTH, BACKEND) CLDIFFRT_FN_I(BASE, WIDTH, BACKEND)
 #define CLDIFFRT_FN(BASE, WIDTH) CLDIFFRT_FN_X(BASE, WIDTH, CLDIFFRT_BACKEND)
-/* Backend-prefixed v2 kernel name with lane-variant suffix:
- *   cldiffrt_<backend>_cldiffv2_fast<width>            (VSUFFIX empty)
- *   cldiffrt_<backend>_cldiffv2_fast<width>_fixed16    (canonical 16 lanes) */
-#define CLDIFFRT_FN_V2_I(SUFFIX, VSUFFIX, BACKEND) cldiffrt_##BACKEND##_cldiffv2_fast##SUFFIX##VSUFFIX
-#define CLDIFFRT_FN_V2_X(SUFFIX, VSUFFIX, BACKEND) CLDIFFRT_FN_V2_I(SUFFIX, VSUFFIX, BACKEND)
-#define CLDIFFRT_FN_V2(SUFFIX, VSUFFIX) CLDIFFRT_FN_V2_X(SUFFIX, VSUFFIX, CLDIFFRT_BACKEND)
-
 
 #ifdef CLDIFF_H_NORESTRICT
 #define CLDIFF_H_RESTRICT
@@ -88,24 +84,18 @@
 #endif
 
 /*
- * cldiffrt pins the v2 lane geometry to the reference AVX2 configuration
- * of the original cldiff (8 lanes, 32-byte alignment) in EVERY backend.
- *
- * The original header derived CLDIFF_H_V2_LANES from compile-time ISA
- * macros (1/4/8/16). Because the v2 feed-forward state folds exactly
- * LANES lane states (fp/fg/fw/fx loop), a per-backend lane count would
- * make the post-block state - and therefore every subsequent cldiffv2/v3
- * stream - differ between backends. cldiffrt guarantees bit-identical
- * output across Scalar/SSE2/AVX2/AVX-512, so the lane geometry is part
- * of the fixed specification here. 8 lanes is the configuration of the
- * upstream reference results (Xeon E5-2670 v3 / AVX2 test vectors).
- * The ISA flags of the translation unit still control instruction
- * selection and vectorization; they no longer change the math.
+ * cldiffv2 keeps a fixed 16-lane block layout with 32-byte (AVX2) alignment
+ * in EVERY backend. The lane count is part of the algorithm: the block
+ * state fold sums exactly LANES lane states, so the geometry defines both
+ * the block output and the post-block state. Keeping it fixed is what makes
+ * Scalar/SSE2/AVX2/AVX-512 and every cldhash digest bit-identical. The ISA
+ * flags of the translation unit only steer instruction selection and
+ * vectorization; they never change the math.
  */
 #define CLDIFF_H_USE_AVX512 0
 #define CLDIFF_H_USE_AVX 1
 #define CLDIFF_H_USE_SSE2 1
-#define CLDIFF_H_V2_LANES 8
+#define CLDIFF_H_V2_LANES 16
 #define CLDIFF_H_V2_ALIGN 32
 
 #if defined(CLDIFF_H_NOSIMD)
@@ -131,9 +121,8 @@
 #define CLDIFF_H_ROTL_C(TYPE, VAL, S, BITS) \
     ((TYPE)((((TYPE)(VAL)) << (S)) | (((TYPE)(VAL)) >> ((BITS) - (S)))))
 /* Wrapping multiply with no signed-overflow UB: operands widen to uint64_t
- * (exact for every width <= 64), the cast back keeps the low bits - the
- * results are identical to the historical wrap-around multiplications.
- * This is the upstream cldiff.h CLDIFF_H_MUL fix (bit-for-bit neutral). */
+ * (exact for every width <= 64) and the cast back keeps the low bits, i.e.
+ * multiplication modulo 2^bits for every width. */
 #define CLDIFF_H_MUL(TYPE, A, B) ((TYPE)((uint64_t)(A) * (uint64_t)(B)))
 #define CLDIFF_H_ROTR_C(TYPE, VAL, S, BITS) \
     ((TYPE)((((TYPE)(VAL)) >> (S)) | (((TYPE)(VAL)) << ((BITS) - (S)))))
@@ -160,15 +149,12 @@
         t = (TYPE)(t ^ u); \
     } while (0)
 
-/* cldiffv2 kernel with an explicit algorithmic lane count: LANES is part
- * of the math (the feed-forward fold sums exactly LANES lane states), and
- * VSUFFIX disambiguates the exported names - empty for the default
- * 8-lane reference configuration, "_fixed16" for the fixed 16-lane
- * canonical variant that the cldhash keystream uses (upstream cldiff.h
- * P1: hash values must not depend on compile-time lane selection).
- * The ISA flags of the translation unit only affect code generation. */
-#define CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, LANES, VSUFFIX) \
-    extern void CLDIFFRT_FN_V2(SUFFIX, VSUFFIX)( \
+/* cldiffv2 kernel: LANES is part of the math (the block state fold sums
+ * exactly LANES lane states) and is fixed at CLDIFF_H_V2_LANES = 16 for
+ * every backend. The ISA flags of the translation unit only affect code
+ * generation. */
+#define CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, LANES) \
+    extern void CLDIFFRT_FN(cldiffv2_fast, SUFFIX)( \
         TYPE* CLDIFF_H_RESTRICT pp, \
         TYPE* CLDIFF_H_RESTRICT gp, \
         TYPE* CLDIFF_H_RESTRICT wp, \
@@ -211,6 +197,13 @@
         TYPE j0 = (TYPE)(j + cldiff_rotl_##SUFFIX(mix, q_shift)); \
         TYPE k0 = (TYPE)(k ^ cldiff_rotr_##SUFFIX(mix, shift_a)); \
         TYPE u0 = (TYPE)(u + cldiff_rotl_##SUFFIX((TYPE)(mix ^ t), shift_c)); \
+        /* Mandatory feed-forward: a header-derived word computed once per \
+         * block and XORed into every output element. Keep it scalar and \
+         * ahead of the lane arrays: extra passes over the lane state spill \
+         * it from registers to memory and cost substantial throughput. */ \
+        TYPE ff = (TYPE)(i0 ^ cldiff_rotl_##SUFFIX(j0, q_shift) ^ \
+                         cldiff_rotl_##SUFFIX(k0, shift_a) ^ \
+                         cldiff_rotr_##SUFFIX(u0, shift_b)); \
         CLDIFF_H_ALIGNED_V2 TYPE sp[LANES]; \
         CLDIFF_H_ALIGNED_V2 TYPE sg[LANES]; \
         CLDIFF_H_ALIGNED_V2 TYPE sw[LANES]; \
@@ -251,6 +244,7 @@
                 sx[l] = lx; \
                 TYPE res = (TYPE)((lp ^ lx) + CLDIFF_H_ROTR_C(TYPE, lg ^ lw, shift_d, bits)); \
                 res = (TYPE)(res ^ (res >> half_shift)); \
+                res = (TYPE)(res ^ ff); \
                 dst[l] = res; \
             } \
         } \
@@ -288,8 +282,18 @@
         const unsigned int half_shift = (unsigned int)(((MASK) >> 1) + 1); \
         const unsigned int shift_a = (unsigned int)(5 & (MASK)); \
         const unsigned int shift_b = (unsigned int)(7 & (MASK)); \
-        TYPE p = (TYPE)(*pp + (CLDIFF_H_MUL(TYPE, *pp, *pp) | c5)); \
+        /* State transition (p, g) -> (p', g'): a coupled carry chain over \
+         * the bit layers of both words. The transition is a single cycle \
+         * of length exactly 2^{2w} over the whole state space for every \
+         * seed, including (0, 0) and p == g (PROOF_V1_CYCLE.md). */ \
+        TYPE p0 = *pp; \
         TYPE g = *gp; \
+        TYPE qq = (TYPE)(p0 & g); \
+        TYPE nq = (TYPE)(~qq); \
+        TYPE lsb = (TYPE)(nq & (TYPE)(c0 - nq)); \
+        TYPE carry_mask = (TYPE)((lsb << 1) - c1); \
+        TYPE p = (TYPE)(p0 ^ carry_mask); \
+        TYPE g_next = (TYPE)(g ^ (carry_mask & p0)); \
         TYPE i = (TYPE)(p ^ g); \
         TYPE j = (TYPE)(cldiff_rotr_##SUFFIX(p, shift_b) ^ cldiff_rotr_##SUFFIX(g, shift_a)); \
         TYPE k = (TYPE)(cldiff_rotl_##SUFFIX(p, (unsigned int)((p & low_mask) | c1)) + cldiff_rotl_##SUFFIX(g, (unsigned int)c3)); \
@@ -298,12 +302,7 @@
         CLDIFF_STEP(SUFFIX, TYPE, MASK, j + k); \
         CLDIFF_STEP(SUFFIX, TYPE, MASK, CLDIFF_H_MUL(TYPE, t, t) + (j ^ p ^ u) - g); \
         *pp = p; \
-        *gp = (TYPE)( \
-            cldiff_rotl_##SUFFIX( \
-                (TYPE)(cldiff_rotl_##SUFFIX(i, shift_a) ^ u ^ j), \
-                (unsigned int)((k >> shift_a) & (MASK)) \
-            ) ^ (cldiff_rotr_##SUFFIX(g, shift_b) + (p ^ k)) \
-        ); \
+        *gp = g_next; \
         TYPE mask1 = (TYPE)(c0 - ((g >> shift_a) & c1)); \
         TYPE m1 = (TYPE)((mask1 & ~p) | (~mask1 & (p - c1))); \
         TYPE mask2 = (TYPE)(c0 - ((p >> shift_b) & c1)); \
@@ -319,7 +318,7 @@
         if (CLDIFF_H_UNLIKELY((!pp) | (!gp))) return (TYPE)0; \
         return CLDIFFRT_FN(cldiff_fast, SUFFIX)(pp, gp); \
     } \
-    CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, CLDIFF_H_V2_LANES, ) \
+    CLDIFF_DEFINE_V2_FAST_FUNC(SUFFIX, TYPE, MASK, CLDIFF_H_V2_LANES) \
     static CLDIFF_H_FORCEINLINE void CLDIFFRT_FN(cldiffv2, SUFFIX)( \
         TYPE* CLDIFF_H_RESTRICT pp, \
         TYPE* CLDIFF_H_RESTRICT gp, \
@@ -380,9 +379,9 @@
         TYPE out_a = (TYPE)((s0 + p0) ^ cldiff_rotl_##SUFFIX((TYPE)(s1 + g0), q_shift)); \
         TYPE out_b = (TYPE)((s2 ^ w0) + cldiff_rotr_##SUFFIX((TYPE)(s3 ^ x0), shift_d)); \
         TYPE res = (TYPE)(out_a ^ (out_b >> half_shift)); \
-        res = (TYPE)((res ^ (res >> half_shift)) * ((out_b ^ c2) | c1)); \
+        res = CLDIFF_H_MUL(TYPE, (TYPE)(res ^ (res >> half_shift)), (TYPE)((out_b ^ c2) | c1)); \
         res = (TYPE)(res ^ cldiff_rotl_##SUFFIX(out_a, shift_c) ^ (res >> q_shift)); \
-        res = (TYPE)((res ^ (res >> half_shift)) * (((s1 ^ s3 ^ p0 ^ w0) ^ c2) | c1)); \
+        res = CLDIFF_H_MUL(TYPE, (TYPE)(res ^ (res >> half_shift)), (TYPE)(((s1 ^ s3 ^ p0 ^ w0) ^ c2) | c1)); \
         res = (TYPE)(res ^ (res >> half_shift)); \
         return res; \
     } \
@@ -400,14 +399,6 @@ CLDIFF_DEFINE_FUNC(8, uint8_t, 7)
 CLDIFF_DEFINE_FUNC(16, uint16_t, 15)
 CLDIFF_DEFINE_FUNC(32, uint32_t, 31)
 CLDIFF_DEFINE_FUNC(64, uint64_t, 63)
-
-/* Fixed 16-lane variants (algorithmic lane count pinned at 16): used by
- * cldhash so its keystream - and therefore every digest - is identical in
- * every backend and every compile-time SIMD configuration (P1). */
-CLDIFF_DEFINE_V2_FAST_FUNC(8, uint8_t, 7, 16, _fixed16)
-CLDIFF_DEFINE_V2_FAST_FUNC(16, uint16_t, 15, 16, _fixed16)
-CLDIFF_DEFINE_V2_FAST_FUNC(32, uint32_t, 31, 16, _fixed16)
-CLDIFF_DEFINE_V2_FAST_FUNC(64, uint64_t, 63, 16, _fixed16)
 
 #undef CLDIFF_DEFINE_V2_FAST_FUNC
 #undef CLDIFF_DEFINE_FUNC
@@ -428,7 +419,4 @@ CLDIFF_DEFINE_V2_FAST_FUNC(64, uint64_t, 63, 16, _fixed16)
 #undef CLDIFF_H_RESTRICT
 #undef CLDIFFRT_FN
 #undef CLDIFFRT_FN_X
-#undef CLDIFFRT_FN_V2
-#undef CLDIFFRT_FN_V2_X
-#undef CLDIFFRT_FN_V2_I
 #undef CLDIFFRT_FN_I

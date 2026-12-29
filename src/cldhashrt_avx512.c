@@ -2,7 +2,7 @@
  * CLDiffRT - cldhash block-layer backend: avx512.
  *
  * Purpose:
- *   Instantiates the byte-exact block layer of the original cldhash.h
+ *   Instantiates the byte-exact block layer of the single-header Constantless Difference cldhash.h
  *   (src/cldhashrt_backend_impl.inc: init/gen/crypt/compress/process for
  *   u8/u16/u32/u64) as the "avx512" backend. On x86 this unit is compiled
  *   with the dedicated instruction flags for avx512 (see CMakeLists.txt); on

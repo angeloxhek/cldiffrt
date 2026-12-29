@@ -2,12 +2,13 @@
  * CLDiffRT - Scalar backend (portable reference implementation).
  *
  * Purpose:
- *   Instantiates the byte-exact PRNG kernels of the original cldiff.h
- *   (v1 / cldiffv2 / cldiffv3 for u8/u16/u32/u64) as plain portable C,
- *   compiled with the BASE instruction set only. This unit is the default
- *   backend of the runtime dispatcher: it must run on any CPU without
- *   risking SIGILL, so it is built with -mno-sse2 on x86 (CMake) and
- *   caps the v2 lane width to 1 (CLDIFF_H_NOSIMD).
+ *   Instantiates the byte-exact PRNG kernels of the Constantless Difference
+ *   cldiff family (v1 / cldiffv2 / cldiffv3 for u8/u16/u32/u64) as plain
+ *   portable C, compiled with the BASE instruction set only. This unit is
+ *   the default backend of the runtime dispatcher: it must run on any CPU
+ *   without risking SIGILL, so it is built with -mno-sse2 on x86 (CMake) and
+ *   compiles the v2 lane loop without SIMD code-generation hints
+ *   (CLDIFF_H_NOSIMD). The algorithm keeps its fixed 16 lanes either way.
  *
  * Role in the cldiffrt architecture:
  *   Publishes cldiffrt_scalar_vt (see src/cldiffrt_internal.h) - the
@@ -49,9 +50,5 @@ const cldiffrt_backend_vt cldiffrt_scalar_vt = {
     &cldiffrt_scalar_cldiffv3_fast8,
     &cldiffrt_scalar_cldiffv3_fast16,
     &cldiffrt_scalar_cldiffv3_fast32,
-    &cldiffrt_scalar_cldiffv3_fast64,
-    &cldiffrt_scalar_cldiffv2_fast8_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast16_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast32_fixed16,
-    &cldiffrt_scalar_cldiffv2_fast64_fixed16
+    &cldiffrt_scalar_cldiffv3_fast64
 };

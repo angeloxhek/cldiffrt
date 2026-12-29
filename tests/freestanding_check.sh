@@ -148,7 +148,7 @@ int main(void)
             if (h1[i] != hs[i]) return 8;
     }
 
-    /* 3. empty input is valid (P6) and stable */
+    /* 3. empty input is valid and stable */
     if (cldhash_hash_raw64(w64, 0u, empty1) != 1u) return 9;
     if (cldhash_hash_raw64(w64, 0u, empty2) != 1u) return 10;
     for (i = 0; i < 4u; ++i)

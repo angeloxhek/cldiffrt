@@ -1,3 +1,6 @@
+// cldiff_sac_test.cpp - CLDiff v1/v2/v3 SAC + delta Hamming-weight distribution test.
+// Usage: cldiff_sac_test [--quick]   (FULL by default; --quick for CI)
+
 #include <iostream>
 #include <iomanip>
 #include <cstdio>
@@ -399,13 +402,11 @@ bool run_sac_v1(const char* label, uint64_t samples, int steps, uint64_t seed) {
                 worst_out = j;
             }
             uint64_t cp = st_p_matrix[i].counts[j];
-            if (i >= 64) {
-                if (cp != 0) tfunc_structure_ok = false;
-            }
-            else {
-                if (j < i && cp != 0) tfunc_structure_ok = false;
-                if (j == i && cp != n_i) tfunc_structure_ok = false;
-            }
+            uint64_t cg = st_g_matrix[i].counts[j];
+            const int layer = (i < 64) ? i : i - 64;
+            if (j < layer && (cp != 0 || cg != 0)) tfunc_structure_ok = false;
+            if (i < 64 && j == i && cp != n_i) tfunc_structure_ok = false;
+            if (i >= 64 && j == layer && cg != n_i) tfunc_structure_ok = false;
         }
     }
 
@@ -872,7 +873,7 @@ int main(int argc, char** argv) {
     printf("  Mode           : %s (%zu predeclared seed(s), C++ std=%ld)\n",
         quick_mode ? "QUICK (CI)" : "FULL", NUM_SEEDS, static_cast<long>(CPP_STD_VER));
     printf("  Probabilistic  : Output Bit-SAC Matrix (p_bonf >= 1e-4) & Conditional Delta-Weight Chi2 per (in_bit[, word]) (p_bonf >= 1e-4)\n");
-    printf("  Sampled Checks : Zero 64-bit Word Deltas = 0 (col:0) & Sampled V1 T-Function Upper-Triangular Invariant\n");
+    printf("  Sampled Checks : Zero 64-bit Word Deltas = 0 (col:0) & Sampled V1 Layer-Triangular Invariant\n");
     printf("  Exhaustive     : Deterministic Low-Entropy Sparse Engineering Bounds (Weights 0..2 for V1/V3, 0..1 for V2)\n");
     printf("  Diagnostic Only: State Transition Diffusion (marked 'State(diag)').\n");
     if (!quick_mode) {

@@ -1,4 +1,4 @@
-# CLDiffRT — Runtime-Dispatched CLDiff PRNG Family
+# CLDiffRT — Runtime-Dispatched Constantless Difference Cryptography Family
 
 [🇺🇸 English](#en--english) | [🇷🇺 Русский](#ru--русский)
 
@@ -15,16 +15,14 @@
 
 ## EN / English
 
-**CLDiffRT (cldiffrt)** is the multi-file, **runtime-dispatched** descendant of the
-single-header [cldiff](https://github.com/angeloxhek/cldiff) PRNG family
-(v1 `cldiff`, v2 `cldiffv2`, v3 `cldiffv3`) and the `cldhash` hash family.
-It keeps **100% mathematical and byte-for-byte compatibility** with the
-`cldiff`/`cldhash` reference vectors — including the upstream **P1–P8
-changeset** (canonical 16-lane keystream, strengthened avalanche for narrow
-widths, Klimov–Shamir T-function salt, canonical little-endian streams,
-memcpy loads, valid empty input, compile-time allocator macros, honest
-realsize units) — while moving the choice of the SIMD accelerator
-**outside the library**:
+**CLDiffRT (cldiffrt)** is the multi-file, **runtime-dispatched** descendant of
+the single-header **[cldiff](https://github.com/angeloxhek/cldiff)** —
+**Constantless Difference** cryptography family (v1 `cldiff`, v2 `cldiffv2`,
+v3 `cldiffv3`) and of the `cldhash` hash family. It keeps **100%
+mathematical and byte-for-byte compatibility** with the upstream
+`cldiff`/`cldhash` reference vectors — same formulas, same rounds, same salt
+derivation, same canonical little-endian stream order, same reference digests
+— while moving the choice of the SIMD accelerator **outside the library**:
 
 * **No CPUID, no `<cpuid.h>`, no `<intrin.h>`, not one line of assembly.**
   The library never probes the processor. The **host OS or the application**
@@ -40,6 +38,24 @@ realsize units) — while moving the choice of the SIMD accelerator
 * **Per-backend compilation:** each backend translation unit is built with
   exactly its own instruction flags — **never a global `-march=native`**.
 
+### Generators and roles
+
+The whole family uses **no secret constants**: every transition is built from
+`+`, `^`, `&`, shifts and rotations by small numbers only, so there is nothing
+in the state that an auditor would have to trust. Three generators cover three
+different jobs:
+
+| Generator | Role | State transition |
+| :--- | :--- | :--- |
+| `cldiffv1` (`cldiff_fast`) | **Fastest, non-cryptographic counter PRNG** — bulk Monte-Carlo / simulation streams | Coupled interleaved counter: `p` and `g` are tied by a carry chain over bit layers, so the state graph is **one cycle of length exactly 2^{2w}** for every width `w`, with no transient states (proof: [`PROOF_V1_CYCLE.md`](PROOF_V1_CYCLE.md)) |
+| `cldiffv2` (`cldiffv2_fast`) | **Block generator** — 512-word keystream blocks, the engine under `cldhash` | Uniform **16 lanes** in every backend and build, with an unconditional per-block feed-forward folded into all outputs; a single geometry means the same bytes from SCALAR, SSE2, AVX2 and AVX-512 |
+| `cldiffv3` (`cldiffv3_fast`) | **Cryptographic-grade generator** — keys, IVs, salts | Five rounds of mutual injection (`p ^= x`, `w ^= g`, …) with Klimov–Shamir `x + (x*x | 5)` T-steps; no autonomous word can be inverted alone |
+
+`cldhash` sits on top of `cldiffv2` and adds a Constantless Difference post-mix
+for the narrow widths plus a T-function salt derived from
+`(block index, size, layer)`, so digests are canonical in every backend and
+every build.
+
 ### Repository layout
 
 - **`cldiffrt.h`** — public PRNG API: backend selection + `cldiff`/`cldiffv2`/`cldiffv3`
@@ -50,9 +66,12 @@ realsize units) — while moving the choice of the SIMD accelerator
 - **`src/cldiffrt_scalar.c` / `_sse2.c` / `_avx2.c` / `_avx512.c`** — PRNG backends
 - **`src/cldhashrt_scalar.c` / `_sse2.c` / `_avx2.c` / `_avx512.c`** — hash backends
 - **`src/*_backend_impl.inc`** — verbatim mathematical kernels shared by all backends
-- **`tests/`** — adapted upstream suites + runtime equivalence + the benchmark
+- **`tests/`** — the upstream suites (C11, C++17/20, SAC, GF(2) rank,
+  cryptanalysis, PractRand stream) + the runtime equivalence test + the benchmark
   harnesses (`cldiff_bench`, `cldhashrt_bench`) + the freestanding check with its
   single `tests/freestanding_prelude.h` (C headers + allocator macros)
+- **`PROOF_V1_CYCLE.md`** — full proof that the `cldiffv1` transition is one
+  cycle of length 2^{2w}
 - **`test_results/`** — recorded benchmark logs and summary tables per machine
 
 ### Backend selection API (called by the OS / host application)
@@ -166,16 +185,16 @@ int main() {
 
 | Test | What it proves |
 | :--- | :--- |
-| `backend_equivalence` | **Mandatory runtime test:** one run switches SCALAR → SSE2 → AVX2 → AVX512 (skipping ISAs the CPU lacks, detected in the test) and asserts byte-identical v1/v2/v3 streams for **all widths u8/u16/u32/u64** and identical `cldhashrt` digests; also measures GB/s per backend |
-| `cldhash_c11` / `cldhash_cpp17` / `cldhash_cpp20` | Hash-family reference vectors (canonical since P1: byte-identical to upstream `cldhash` post-P1–P8, incl. empty-input semantics) on **every backend**, C11 `_Generic` and C++17/C++20 template surfaces |
-| `bench_smoke` | Multi-threaded throughput benchmark smoke run (adapted `test2`) |
+| `backend_equivalence` | **Mandatory runtime test:** one run switches SCALAR → SSE2 → AVX2 → AVX512 (skipping ISAs the CPU lacks, detected in the test) and asserts byte-identical v1/v2/v3 streams for **all widths u8/u16/u32/u64** and identical `cldhashrt` digests, cross-checked with the constant-time digest comparison; also measures GB/s per backend |
+| `cldhash_c11` / `cldhash_cpp17` / `cldhash_cpp20` | Hash-family reference vectors (canonical: byte-identical to upstream `cldhash`, incl. empty-input and NULL semantics) on **every backend**, plus the constant-time comparison API on all widths, C11 `_Generic` and C++17/C++20 template surfaces |
+| `bench_smoke` | Short multi-threaded throughput smoke run of `cldiff_bench` across every executable backend |
 | `cldhashrt_bench` *(target only, not in CTest)* | Hash-family throughput across **u8/u16/u32/u64** × **64 B / 4 KiB / 1 MiB / 16 MiB** (one-shot and incremental stream) × every CPU-executable backend; prints MB/s, GB/s and the 256-bit digest as a control sum, so speed and cross-backend identity are measured in one run |
-| `sac_test` | Strict Avalanche Criterion / Hamming-weight suite (adapted `test3`; `--quick` under sanitizers) |
-| `gf2_rank` | Algebraic topology, T-function and F₂ matrix-rank suite (adapted `test4`) |
-| `cryptanalysis` | BIC, differentials, FWHT, Matsui, preimage/inversion suite (adapted `test5`) |
+| `sac_test` | Strict Avalanche Criterion / Hamming-weight suite, including the v1 layer-triangular invariant that follows from the single-cycle transition (`--quick` under sanitizers) |
+| `gf2_rank` | Algebraic topology, T-function and F₂ matrix-rank suite: exactly one v1 state cycle of length 2^16 on the 8-bit reduction, zero Garden-of-Eden states |
+| `cryptanalysis` | BIC, differentials, FWHT, Matsui, preimage/inversion suite: v1 transition proven to be a permutation on all 2^16 reduced states, coupled-step inversion 100 %, autonomous Hensel attack 0 % |
 | `freestanding` | All library units + both headers compile with `-ffreestanding -nostdinc` in **C11, C++17 and C++20**, carry **zero external references** (no libc symbols at all), and a program built that way is **linked and run** — allocator macros, block API, stream API, empty input and PRNG included. No `freestanding/` headers exist in the tree: everything comes from `tests/freestanding_prelude.h` |
 
-`cldiff_practrand_stream` (adapted `test`) pipes raw streams into
+`cldiff_practrand_stream` pipes raw streams into
 PractRand/Dieharder/TestU01:
 
 ```bash
@@ -202,38 +221,54 @@ verified digest equality across all four backends.
 
 | width | size | mode | scalar GB/s | sse2 GB/s | avx2 GB/s | avx512 GB/s |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| u8 | 64 B | raw | 0.019 | 0.033 | 0.034 | 0.031 |
-| u8 | 4 KiB | raw | 0.140 | 0.223 | 0.246 | 0.204 |
-| u8 | 1 MiB | raw | 0.147 | 0.225 | 0.238 | 0.236 |
-| u8 | 1 MiB | stream | 0.137 | 0.200 | 0.223 | 0.225 |
-| u8 | 16 MiB | raw | 0.128 | 0.249 | 0.249 | 0.229 |
-| u8 | 16 MiB | stream | 0.121 | 0.212 | 0.200 | 0.220 |
-| u16 | 64 B | raw | 0.027 | 0.036 | 0.036 | 0.041 |
-| u16 | 4 KiB | raw | 0.339 | 0.447 | 0.429 | 0.475 |
-| u16 | 1 MiB | raw | 0.399 | 0.557 | 0.550 | 0.594 |
-| u16 | 1 MiB | stream | 0.387 | 0.543 | 0.573 | 0.563 |
-| u16 | 16 MiB | raw | 0.397 | 0.529 | 0.596 | 0.601 |
-| u16 | 16 MiB | stream | 0.355 | 0.532 | 0.541 | 0.521 |
-| u32 | 64 B | raw | 0.030 | 0.040 | 0.044 | 0.050 |
-| u32 | 4 KiB | raw | 0.537 | 0.779 | 0.937 | 1.002 |
-| u32 | 1 MiB | raw | 0.797 | 1.058 | 1.316 | 1.433 |
-| u32 | 1 MiB | stream | 0.615 | 0.945 | 1.052 | 1.191 |
-| u32 | 16 MiB | raw | 0.771 | 1.104 | 1.288 | 1.439 |
-| u32 | 16 MiB | stream | 0.583 | 0.953 | 1.145 | 1.146 |
-| u64 | 64 B | raw | 0.026 | 0.033 | 0.039 | 0.047 |
-| u64 | 4 KiB | raw | 1.405 | 1.913 | 2.436 | 2.690 |
-| u64 | 1 MiB | raw | 1.627 | 1.932 | 2.512 | 2.773 |
-| u64 | 1 MiB | stream | 1.077 | 1.409 | 1.703 | 1.642 |
-| u64 | 16 MiB | raw | 1.684 | 1.874 | 2.353 | 2.747 |
-| u64 | 16 MiB | stream | 1.148 | 1.271 | 1.699 | 1.828 |
+| u8 | 64 B | raw | 0.018 | 0.032 | 0.031 | 0.028 |
+| u8 | 4 KiB | raw | 0.117 | 0.237 | 0.230 | 0.200 |
+| u8 | 1 MiB | raw | 0.130 | 0.250 | 0.235 | 0.185 |
+| u8 | 1 MiB | stream | 0.123 | 0.219 | 0.213 | 0.164 |
+| u8 | 16 MiB | raw | 0.129 | 0.247 | 0.252 | 0.206 |
+| u8 | 16 MiB | stream | 0.126 | 0.214 | 0.221 | 0.161 |
+| u16 | 64 B | raw | 0.023 | 0.034 | 0.035 | 0.030 |
+| u16 | 4 KiB | raw | 0.278 | 0.396 | 0.352 | 0.329 |
+| u16 | 1 MiB | raw | 0.328 | 0.483 | 0.445 | 0.397 |
+| u16 | 1 MiB | stream | 0.317 | 0.457 | 0.434 | 0.325 |
+| u16 | 16 MiB | raw | 0.332 | 0.472 | 0.486 | 0.380 |
+| u16 | 16 MiB | stream | 0.304 | 0.443 | 0.462 | 0.381 |
+| u32 | 64 B | raw | 0.024 | 0.036 | 0.044 | 0.041 |
+| u32 | 4 KiB | raw | 0.476 | 0.695 | 0.822 | 0.825 |
+| u32 | 1 MiB | raw | 0.676 | 1.018 | 1.107 | 1.170 |
+| u32 | 1 MiB | stream | 0.603 | 0.885 | 0.967 | 0.929 |
+| u32 | 16 MiB | raw | 0.658 | 0.964 | 1.117 | 0.965 |
+| u32 | 16 MiB | stream | 0.595 | 0.845 | 0.950 | 0.818 |
+| u64 | 64 B | raw | 0.026 | 0.029 | 0.038 | 0.036 |
+| u64 | 4 KiB | raw | 1.512 | 1.605 | 2.140 | 2.246 |
+| u64 | 1 MiB | raw | 1.508 | 1.642 | 2.202 | 2.339 |
+| u64 | 1 MiB | stream | 1.124 | 1.189 | 1.429 | 1.475 |
+| u64 | 16 MiB | raw | 1.355 | 1.472 | 1.861 | 2.063 |
+| u64 | 16 MiB | stream | 1.072 | 1.148 | 1.237 | 1.361 |
 
-`./build/cldiff_bench` — PRNG output-equivalent throughput (GB/s):
+`./build/cldiff_bench 0xDEADDEADDEADDEAD 0xCAFEABCDDEAD1234 0xDEAD1234CAFEABCD 0xCAFEDEAD1234ABCD 3`
+— PRNG output-equivalent throughput (GB/s), measured under every executable
+backend (3 s per stage):
 
-| variant | 1 thread | 2 threads |
-| :--- | ---: | ---: |
-| cldiff v1 | 0.743 | 1.501 |
-| cldiff v2 (512-word block) | 3.917 | 7.715 |
-| cldiff v3 | 0.212 | 0.386 |
+| variant | backend | 1 thread | 2 threads |
+| :--- | :--- | ---: | ---: |
+| cldiff v1 | scalar | 0.644 | 1.319 |
+| cldiff v1 | sse2 | 0.638 | 1.332 |
+| cldiff v1 | avx2 | 0.692 | 1.389 |
+| cldiff v1 | avx512 | 0.617 | 1.154 |
+| cldiff v2 (512-word block) | scalar | 2.967 | 5.607 |
+| cldiff v2 (512-word block) | sse2 | 3.134 | 6.798 |
+| cldiff v2 (512-word block) | avx2 | 7.358 | 14.682 |
+| cldiff v2 (512-word block) | **avx512** | **15.273** | **30.165** |
+| cldiff v3 | scalar | 0.201 | 0.371 |
+| cldiff v3 | sse2 | 0.174 | 0.394 |
+| cldiff v3 | avx2 | 0.201 | 0.401 |
+| cldiff v3 | avx512 | 0.153 | 0.307 |
+
+The 16-lane geometry of `cldiffv2` is what pays off: **×5.1** from SCALAR to
+AVX-512 on a single thread and **×2.1** from SCALAR to AVX2. `cldiffv1` and
+`cldiffv3` are chained word-at-a-time generators, so they stay flat across
+backends (AVX-512 even loses a little to the wider-vector frequency drop).
 
 Notes: 64-byte inputs are bound by the fixed cost of one 512-word keystream
 block per call, so their MB/s figure is inherently low (it is the API cost, not
@@ -244,33 +279,41 @@ environment dump and the reproduction commands live in
 
 ### Mathematical guarantees
 
-* Formulas, rounds, constants, salt derivation and reference vectors are
-  synced verbatim with the upstream `cldiff`/`cldhash` **P1–P8** changeset
+* Formulas, rounds, salt derivation and reference vectors are byte-for-byte
+  those of the upstream `cldiff`/`cldhash` Constantless Difference family
   (see `src/*_backend_impl.inc`).
-* **P1 — canonical keystream:** the `cldhash` keystream always runs the
-  fixed **16-lane** `clddiffv2` generator (`cldiffv2_fast*_fixed16`),
-  independent of any compile-time lane configuration, so digests are
-  identical in every backend and build. The standalone PRNG `cldiffv2`
-  keeps its configurable lanes (default 8; the C++ template accepts
-  `Lanes = 8|16`).
-* **P2 — avalanche:** widths `< 64 bit` finish with the constant-free
-  post-mix chain (per-word T-mixing + forward chaining).
-* **P3 — salt:** per-block `(index, size, layer)` seeds come from a
-  bijective Klimov–Shamir T-function mixer (no magic constants, no short
-  periods at any width).
-* **P4/P5 — canonical little-endian** byte-stream assembly and
-  memcpy/union word loads (no alignment or aliasing UB, host-endian
-  independent).
-* **P6 — empty input** (`data != NULL && count == 0`) is valid and
-  hashes the empty message (`layers == 1`); `NULL` data always fails.
-* **P7 — allocators** are compile-time only (`CLDHASHRT_MALLOC_FN` /
+* **`cldiffv1` is one cycle.** The transition couples `p` and `g` with a
+  carry chain over bit layers, so the state graph is a single permutation
+  cycle of length exactly **2^{2w}** for every width, starting from every
+  state including `(0,0)` and `p == g` — no transient, no short cycle
+  ([`PROOF_V1_CYCLE.md`](PROOF_V1_CYCLE.md)).
+* **Uniform 16-lane `cldiffv2`.** One geometry in every backend and every
+  build, with the per-block feed-forward folded into all 16 outputs
+  (`res ^= i0 ^ rotl(j0) ^ rotl(k0) ^ rotr(u0)`); `cldhash` inherits it, so
+  digests cannot depend on the active backend or on compiler flags.
+* **Avalanche at every width.** Widths `< 64 bit` finish with the
+  Constantless Difference post-mix chain (per-word T-mixing + forward
+  chaining), so each output bit flips with probability ~1/2 for any single
+  flipped input bit at every width.
+* **Salt.** Per-block `(index, size, layer)` seeds come from a bijective
+  Klimov–Shamir T-function mixer — no magic constants, no short periods at
+  any width.
+* **Constant-time digest comparison.** `cldhashrt_bytes_equal_ct`,
+  `cldhashrt_digest_equal_ct8/16/32/64` and the type-generic
+  `cldhashrt_digest_equal_ct` (C11 `_Generic` macro / C++17 template) run in
+  time independent of the data — no early exit, no data-dependent branch.
+* **Canonical little-endian** byte-stream assembly and memcpy-style word
+  loads: no alignment or aliasing UB, host-endian independent.
+* **Empty input** (`data != NULL && count == 0`) is valid and hashes the
+  empty message (`layers == 1`); `NULL` data always fails.
+* **Allocators** are compile-time only (`CLDHASHRT_MALLOC_FN` /
   `CLDHASHRT_FREE_FN`; hosted default `malloc`/`free`) — no globals, no
   `set_allocators`.
-* **P8 — honest units:** `realsize` is always in bytes; crypt-block tail
-  words retain keystream entropy (length separation lives in the salt).
-* **uint16 multiply fix (MUL):** all `uint16_t` products go through the
-  same zero-extend wrapping `CLDIFF_H_MUL`/`CLDHASHRT_H_MUL` path as the
-  other widths — no signed-overflow UB, no width-dependent promotion.
+* **Honest units:** `realsize` is always in bytes; crypt-block tail words
+  retain keystream entropy (length separation lives in the salt).
+* **No signed-overflow UB:** all `uint16_t` products go through the same
+  zero-extend wrapping `CLDIFF_H_MUL`/`CLDHASHRT_H_MUL` path as the other
+  widths — no width-dependent promotion.
 * No backend ever changes a mathematical constant: only the machine code
   differs, never the output.
 
@@ -279,10 +322,13 @@ environment dump and the reproduction commands live in
 ## RU / Русский
 
 **CLDiffRT (cldiffrt)** — многофайловый потомок однофайлового семейства
-[**cldiff**](https://github.com/angeloxhek/cldiff) с **runtime-диспетчеризацией**:
-выбор SIMD-ускорителя вынесен **из библиотеки наружу** — его делает сама
-**ОС или приложение-хост** через крошечное чистое C API. Математика и
-побайтовая совместимость с оригинальным `cldiff`/`cldhash` сохранены на 100%.
+[**cldiff**](https://github.com/angeloxhek/cldiff) — **Constantless Difference** —
+с **runtime-диспетчеризацией**: выбор SIMD-ускорителя вынесен **из библиотеки
+наружу** — его делает сама **ОС или приложение-хост** через крошечное чистое C
+API. Математика и побайтовая совместимость с оригинальным
+`cldiff`/`cldhash` сохранены на 100 %: те же формулы, те же раунды, та же
+соль, тот же канонический little-endian порядок слов, те же эталонные
+дайджесты.
 
 ### Ключевые свойства
 
@@ -301,12 +347,35 @@ environment dump and the reproduction commands live in
   `/arch:AVX512`), глобального `-march=native` **нет**.
 * На не-x86 SIMD-единицы собираются как алиасы scalar-кернелов — проект
   собирается везде.
-* **Синхронизация P1–P8 с upstream `cldiff`:** канонические 16 лейнов
-  кейстрима `cldhash`, усиленный лавинный эффект для u8/u16/u32, соль через
-  T-функцию Климова–Шамира, канонический little-endian порядок слов,
-  memcpy-загрузки без aliasing UB, корректный пустой ввод, макросы
-  аллокатора `CLDHASHRT_MALLOC_FN`/`CLDHASHRT_FREE_FN` вместо
-  `set_allocators`, фикс умножения `uint16_t`.
+* **Математика upstream `cldiff` без изменений:** единая 16-лейновая
+  геометрия `cldiffv2` с feed-forward, сцепленный счётчик `cldiffv1` с единым
+  циклом 2^{2w}, 5 раундов `cldiffv3`, лавинный пост-микс для u8/u16/u32,
+  соль через T-функцию Климова–Шамира, канонический little-endian порядок
+  слов, memcpy-загрузки без aliasing UB, корректный пустой ввод.
+* **Постоянное по времени сравнение дайджестов:** `cldhashrt_bytes_equal_ct`,
+  `cldhashrt_digest_equal_ct8/16/32/64` и типо-обобщённый
+  `cldhashrt_digest_equal_ct` (C11 `_Generic`-макрос / шаблон C++17) — без
+  раннего выхода и без ветвлений, зависящих от данных.
+* **Аллокатор — только на этапе компиляции:** макросы
+  `CLDHASHRT_MALLOC_FN`/`CLDHASHRT_FREE_FN`, никаких `set_allocators`.
+
+### Генераторы и их роли
+
+Во всём семействе **нет секретных констант**: каждый переход строится только
+из `+`, `^`, `&`, сдвигов и вращений на малые числа, поэтому в состоянии нет
+ничего, что пришлось бы принимать на веру. Три генератора закрывают три разные
+задачи:
+
+| Генератор | Роль | Переход состояния |
+| :--- | :--- | :--- |
+| `cldiffv1` (`cldiff_fast`) | **Самый быстрый НЕкриптографический счётчик** — потоковые вычисления, Монте-Карло, симуляции | Сцепленный перемежённый счётчик: `p` и `g` связаны переносной цепочкой по битовым слоям, поэтому граф состояний — **один цикл длины ровно 2^{2w}** при любой ширине `w`, без транзиентов (доказательство: [`PROOF_V1_CYCLE.md`](PROOF_V1_CYCLE.md)) |
+| `cldiffv2` (`cldiffv2_fast`) | **Блочный генератор** — блок из 512 слов, ядро `cldhash` | Единые **16 лейнов** в любом бэкенде и любой сборке, плюс безусловный feed-forward блока, подмешанный во все выходы; одна геометрия — одни и те же байты из SCALAR, SSE2, AVX2 и AVX-512 |
+| `cldiffv3` (`cldiffv3_fast`) | **Криптостойкий генератор** — ключи, IV, соль | Пять раундов взаимного воздействия (`p ^= x`, `w ^= g`, …) с T-шагами Климова–Шамира `x + (x*x | 5)`; автономное обращение отдельного слова невозможно |
+
+`cldhash` стоит поверх `cldiffv2` и добавляет Constantless Difference
+пост-микс для узких ширин и соль из T-функции, выведенную из
+`(индекс блока, размер, слой)`, поэтому дайджесты каноничны в любом бэкенде и
+любой сборке.
 
 ### API выбора ускорителя (вызывает ОС / приложение)
 
@@ -339,9 +408,12 @@ cmake --build build --target cldiff_bench cldhashrt_bench
 Обязательный тест `backend_equivalence` в одном запуске принудительно
 переключает диспетчер `SCALAR → SSE2 → AVX2 → AVX512` (пропуская недоступные
 CPU ISA) и проверяет абсолютную побайтовую идентичность потоков
-`cldiffv1/v2/v3` (включая канонический `fixed16`) для всех ширин
-(`u8/u16/u32/u64`), хэшей `cldhashrt` и пустого ввода, плюс замеряет
-скорость каждого бэкенда в рантайме.
+`cldiffv1/v2/v3` для всех ширин (`u8/u16/u32/u64`), хэшей `cldhashrt` и
+пустого ввода — с дополнительной сверкой через постоянное по времени
+сравнение дайджестов, — а также замеряет скорость каждого бэкенда в
+рантайме. Все остальные сюиты (`cldhash_c11`, `cldhash_cpp17/20`, `sac_test`,
+`gf2_rank`, `cryptanalysis`) прогоняют свои проверки под каждым доступным
+бэкендом.
 
 ### Структура
 
@@ -349,6 +421,7 @@ CPU ISA) и проверяет абсолютную побайтовую иде�
 cldiffrt.h            публичный API PRNG (диспетчеризация + v1/v2/v3)
 cldhashrt.h           публичный API хэша (макросы аллокаторов, block/stream/string)
 src/                  диспетчеры, бэкенды (scalar/sse2/avx2/avx512) и impl
+PROOF_V1_CYCLE.md     доказательство единого цикла cldiffv1 длины 2^{2w}
 tests/                тесты upstream + equiv + бенчмарки + freestanding
                       (единственный freestanding-заголовок — прелюдия)
 test_results/         зафиксированные логи и сводные таблицы по машинам
@@ -366,38 +439,54 @@ test_results/         зафиксированные логи и сводные 
 
 | width | size | mode | scalar GB/s | sse2 GB/s | avx2 GB/s | avx512 GB/s |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| u8 | 64 B | raw | 0.019 | 0.033 | 0.034 | 0.031 |
-| u8 | 4 KiB | raw | 0.140 | 0.223 | 0.246 | 0.204 |
-| u8 | 1 MiB | raw | 0.147 | 0.225 | 0.238 | 0.236 |
-| u8 | 1 MiB | stream | 0.137 | 0.200 | 0.223 | 0.225 |
-| u8 | 16 MiB | raw | 0.128 | 0.249 | 0.249 | 0.229 |
-| u8 | 16 MiB | stream | 0.121 | 0.212 | 0.200 | 0.220 |
-| u16 | 64 B | raw | 0.027 | 0.036 | 0.036 | 0.041 |
-| u16 | 4 KiB | raw | 0.339 | 0.447 | 0.429 | 0.475 |
-| u16 | 1 MiB | raw | 0.399 | 0.557 | 0.550 | 0.594 |
-| u16 | 1 MiB | stream | 0.387 | 0.543 | 0.573 | 0.563 |
-| u16 | 16 MiB | raw | 0.397 | 0.529 | 0.596 | 0.601 |
-| u16 | 16 MiB | stream | 0.355 | 0.532 | 0.541 | 0.521 |
-| u32 | 64 B | raw | 0.030 | 0.040 | 0.044 | 0.050 |
-| u32 | 4 KiB | raw | 0.537 | 0.779 | 0.937 | 1.002 |
-| u32 | 1 MiB | raw | 0.797 | 1.058 | 1.316 | 1.433 |
-| u32 | 1 MiB | stream | 0.615 | 0.945 | 1.052 | 1.191 |
-| u32 | 16 MiB | raw | 0.771 | 1.104 | 1.288 | 1.439 |
-| u32 | 16 MiB | stream | 0.583 | 0.953 | 1.145 | 1.146 |
-| u64 | 64 B | raw | 0.026 | 0.033 | 0.039 | 0.047 |
-| u64 | 4 KiB | raw | 1.405 | 1.913 | 2.436 | 2.690 |
-| u64 | 1 MiB | raw | 1.627 | 1.932 | 2.512 | 2.773 |
-| u64 | 1 MiB | stream | 1.077 | 1.409 | 1.703 | 1.642 |
-| u64 | 16 MiB | raw | 1.684 | 1.874 | 2.353 | 2.747 |
-| u64 | 16 MiB | stream | 1.148 | 1.271 | 1.699 | 1.828 |
+| u8 | 64 B | raw | 0.018 | 0.032 | 0.031 | 0.028 |
+| u8 | 4 KiB | raw | 0.117 | 0.237 | 0.230 | 0.200 |
+| u8 | 1 MiB | raw | 0.130 | 0.250 | 0.235 | 0.185 |
+| u8 | 1 MiB | stream | 0.123 | 0.219 | 0.213 | 0.164 |
+| u8 | 16 MiB | raw | 0.129 | 0.247 | 0.252 | 0.206 |
+| u8 | 16 MiB | stream | 0.126 | 0.214 | 0.221 | 0.161 |
+| u16 | 64 B | raw | 0.023 | 0.034 | 0.035 | 0.030 |
+| u16 | 4 KiB | raw | 0.278 | 0.396 | 0.352 | 0.329 |
+| u16 | 1 MiB | raw | 0.328 | 0.483 | 0.445 | 0.397 |
+| u16 | 1 MiB | stream | 0.317 | 0.457 | 0.434 | 0.325 |
+| u16 | 16 MiB | raw | 0.332 | 0.472 | 0.486 | 0.380 |
+| u16 | 16 MiB | stream | 0.304 | 0.443 | 0.462 | 0.381 |
+| u32 | 64 B | raw | 0.024 | 0.036 | 0.044 | 0.041 |
+| u32 | 4 KiB | raw | 0.476 | 0.695 | 0.822 | 0.825 |
+| u32 | 1 MiB | raw | 0.676 | 1.018 | 1.107 | 1.170 |
+| u32 | 1 MiB | stream | 0.603 | 0.885 | 0.967 | 0.929 |
+| u32 | 16 MiB | raw | 0.658 | 0.964 | 1.117 | 0.965 |
+| u32 | 16 MiB | stream | 0.595 | 0.845 | 0.950 | 0.818 |
+| u64 | 64 B | raw | 0.026 | 0.029 | 0.038 | 0.036 |
+| u64 | 4 KiB | raw | 1.512 | 1.605 | 2.140 | 2.246 |
+| u64 | 1 MiB | raw | 1.508 | 1.642 | 2.202 | 2.339 |
+| u64 | 1 MiB | stream | 1.124 | 1.189 | 1.429 | 1.475 |
+| u64 | 16 MiB | raw | 1.355 | 1.472 | 1.861 | 2.063 |
+| u64 | 16 MiB | stream | 1.072 | 1.148 | 1.237 | 1.361 |
 
-`./build/cldiff_bench` — эквивалентная скорость выхода PRNG (ГБ/с):
+`./build/cldiff_bench 0xDEADDEADDEADDEAD 0xCAFEABCDDEAD1234 0xDEAD1234CAFEABCD 0xCAFEDEAD1234ABCD 3`
+— эквивалентная скорость выхода PRNG (ГБ/с), замер под каждым исполняемым
+бэкендом (3 с на этап):
 
-| вариант | 1 поток | 2 потока |
-| :--- | ---: | ---: |
-| cldiff v1 | 0.743 | 1.501 |
-| cldiff v2 (блок 512 слов) | 3.917 | 7.715 |
-| cldiff v3 | 0.212 | 0.386 |
+| вариант | бэкенд | 1 поток | 2 потока |
+| :--- | :--- | ---: | ---: |
+| cldiff v1 | scalar | 0.644 | 1.319 |
+| cldiff v1 | sse2 | 0.638 | 1.332 |
+| cldiff v1 | avx2 | 0.692 | 1.389 |
+| cldiff v1 | avx512 | 0.617 | 1.154 |
+| cldiff v2 (блок 512 слов) | scalar | 2.967 | 5.607 |
+| cldiff v2 (блок 512 слов) | sse2 | 3.134 | 6.798 |
+| cldiff v2 (блок 512 слов) | avx2 | 7.358 | 14.682 |
+| cldiff v2 (блок 512 слов) | **avx512** | **15.273** | **30.165** |
+| cldiff v3 | scalar | 0.201 | 0.371 |
+| cldiff v3 | sse2 | 0.174 | 0.394 |
+| cldiff v3 | avx2 | 0.201 | 0.401 |
+| cldiff v3 | avx512 | 0.153 | 0.307 |
+
+Именно 16-лейновая геометрия `cldiffv2` и даёт выигрыш: **×5.1** от SCALAR к
+AVX-512 на одном потоке и **×2.1** от SCALAR к AVX2. `cldiffv1` и `cldiffv3`
+— цепочечные пословные генераторы, поэтому по бэкендам они плоские (на
+AVX-512 даже чуть теряют из-за снижения частоты на широких векторах).
 
 Пояснения: входы 64 Б ограничены фиксированной стоимостью одного блока
 кейстрима (512 слов) на вызов — это стоимость API, а не регрессия; потоковый

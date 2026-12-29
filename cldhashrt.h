@@ -1,18 +1,18 @@
 /*
- * CLDiffRT - Runtime-dispatched cryptographic hash family (cldhash, v3.0)
+ * CLDiffRT - Runtime-Dispatched Constantless Difference Hash Family
+ * (cldhash, v3.0)
  * Author: angeloxhek, 2026
  *
  * Description:
  *   cldhashrt is the multi-file, runtime-dispatched descendant of the
- *   original single-header cldhash.h. It preserves 100% mathematical and
- *   bit-exact compatibility with the reference cldhash digests - including
- *   the upstream P1-P8 changeset (canonical 16-lane keystream, avalanche
- *   finalizer, T-function salt, little-endian streams, memcpy loads,
- *   empty input, macro allocators, honest realsize units) - while routing
- *   every heavy block-layer operation (and, through it, all cldiffv2/
- *   cldiffv3 keystream calls) through the cldiffrt runtime backend
- *   dispatcher. The library itself contains ZERO inline assembly, never
- *   includes <cpuid.h>/<intrin.h> and never probes the CPU.
+ *   original single-header cldhash of the Constantless Difference family
+ *   (https://github.com/angeloxhek/cldiff): the same formulas, rounds,
+ *   salt derivation, canonical little-endian stream order and 32-byte
+ *   digest, bit-for-bit. It routes every heavy block-layer operation (and,
+ *   through it, all cldiffv2/cldiffv3 keystream calls) through the
+ *   cldiffrt runtime backend dispatcher. The library itself contains ZERO
+ *   inline assembly, never includes <cpuid.h>/<intrin.h> and never probes
+ *   the CPU.
  *
  * Role in the cldiffrt architecture:
  *   - Public header of the hash family: allocator macros, freestanding
@@ -24,33 +24,39 @@
  *     src/cldhashrt_sse2.c, src/cldhashrt_avx2.c, src/cldhashrt_avx512.c
  *     (body: src/cldhashrt_backend_impl.inc) and exposed through the
  *     dispatcher in src/cldhashrt_dispatch.c. Its cldiffv2 keystream is
- *     the canonical fixed 16-lane generator (cldiffv2_fast*_fixed16), so
- *     digests never depend on the compile-time lane configuration (P1).
+ *     the fixed 16-lane generator with the mandatory per-block
+ *     feed-forward, so digests never depend on the backend or on any
+ *     compile-time configuration.
  *   - Backend selection shares the single cldiffrt switch: whatever the
  *     OS/application selects with cldiffrt_set_backend() (or the
  *     cldhashrt_set_backend() alias) is used by cldiff and cldhash alike.
  *     Until then the safe CLDIFFRT_BACKEND_SCALAR backend is active.
  *
  * Important semantics (read before relying on hash values):
- *   - Hash values are canonical: the keystream always uses a fixed
- *     16-lane cldiffv2 (CLDHASHRT_H_CANONICAL_LANES), so the same input
- *     hashes identically in every backend and every build. Widths u8/u16/
- *     u32 additionally run a constant-free final avalanche pass (P2).
+ *   - Hash values are canonical: the keystream always uses the fixed
+ *     16-lane cldiffv2 generator, so the same input hashes identically in
+ *     every backend and every build. Widths u8/u16/u32 additionally run a
+ *     Constantless Difference final avalanche pass, so every output bit
+ *     flips with probability ~1/2 for any single flipped input bit at
+ *     every width.
+ *   - Digest comparison: use the constant-time cldhashrt_digest_equal_ct*
+ *     functions (and cldhashrt_bytes_equal_ct for raw buffers) instead of
+ *     memcmp whenever the expected digest must not leak through timing.
  *   - Empty input is valid: a non-NULL data pointer with count/length 0
  *     hashes the empty message and returns layers==1 (one-shot APIs) /
  *     a one-layer finalized stream. data == NULL always fails, as does a
- *     NULL output pointer and allocation failure (P6).
+ *     NULL output pointer and allocation failure.
  *   - Typed one-shot APIs take TYPE* but access the buffer exclusively
  *     through memcpy-style loads, so any alignment is accepted (no
- *     alignment or strict-aliasing UB, P5). The byte-stream APIs accept
+ *     alignment or strict-aliasing UB). The byte-stream APIs accept
  *     any alignment and any chunking and assemble words in canonical
- *     little-endian order (P4), so a byte stream hashes the same on
+ *     little-endian order, so a byte stream hashes the same on
  *     little- and big-endian hosts.
  *
  * Allocator (compile-time configuration, no runtime setter):
  *   All internal buffers are allocated through CLDHASHRT_MALLOC_FN /
  *   CLDHASHRT_FREE_FN, each a function designator with signature
- *   void* (*)(size_t) / void (*)(void*) (P7):
+ *   void* (*)(size_t) / void (*)(void*):
  *   - Hosted builds (default): plain malloc/free - <stdlib.h> in C,
  *     std::malloc/std::free via <cstdlib> in C++.
  *   - Freestanding builds: no default exists; define both macros before
@@ -61,10 +67,11 @@
  *     to synchronize between threads/TUs.
  *
  * Mathematical guarantees:
- *   - Formulas, rounds, constants, salt derivation and the 32-byte digest
- *     are byte-for-byte identical to the original cldhash (post-P1-P8);
- *     every backend yields the same digests (see tests/cldhash_test_c11.c,
- *     tests/cldhash_test_cpp.cpp and tests/cldiff_backend_equiv_test).
+ *   - Formulas, rounds, salt derivation and the 32-byte digest are
+ *     byte-for-byte identical to the original Constantless Difference
+ *     cldhash; every backend yields the same digests (see
+ *     tests/cldhash_test_c11.c, tests/cldhash_test_cpp.cpp and
+ *     tests/cldiff_backend_equiv_test.cpp).
  *
  * Requirements:
  *   - C11 (or C++17/C++20 for the template layer), freestanding-safe
@@ -164,11 +171,9 @@ int cldhashrt_backend_available(cldiffrt_backend_t backend);
 #define CLDHASHRT_H_MAGIC            0x434C4448U /* "CLDH" */
 #define CLDHASHRT_H_FULLSTRING_CAP   128U
 
-/* Canonical cldiffv2 lane count used for the cldhash keystream. Fixed at
- * 16 (CLDIFFRT_V2_CANONICAL_LANES) regardless of backend or compile-time
- * SIMD configuration, so cldhash values are identical everywhere (P1).
- * Not overridable - part of the hash specification. */
-#define CLDHASHRT_H_CANONICAL_LANES  16U
+/* The cldhash keystream uses the cldiffv2 generator with its fixed 16-lane
+ * layout (CLDIFFRT_V2_LANES, defined in cldiffrt.h) and the mandatory
+ * per-block feed-forward, identical in every backend and configuration. */
 
 #ifdef CLDHASHRT_H_NORESTRICT
 #define CLDHASHRT_H_RESTRICT
@@ -200,7 +205,7 @@ int cldhashrt_backend_available(cldiffrt_backend_t backend);
 #define CLDHASHRT_H_JOIN_I(a, b) a##b
 #define CLDHASHRT_H_JOIN(a, b)   CLDHASHRT_H_JOIN_I(a, b)
 
-/* Allocator configuration (compile-time only, no globals/setters, P7):
+/* Allocator configuration (compile-time only, no globals, no setters):
  * define BOTH CLDHASHRT_MALLOC_FN and CLDHASHRT_FREE_FN before including
  * this header - and when building the library - to use your own
  * alloc/free (e.g. an arena allocator in a kernel). The referenced
@@ -243,7 +248,7 @@ static inline void cldhash_free(void* ptr)
 
 /* Alignment- and aliasing-safe word access: loads/stores go through
  * memcpy semantics (compiler builtin where available, union byte copy
- * otherwise), never through a cast dereference (upstream cldhash P5). */
+ * otherwise), never through a cast dereference. */
 static inline uintptr_t cldhash_load_word(const void* ptr)
 {
 #if defined(__GNUC__) || defined(__clang__)
@@ -313,6 +318,28 @@ static inline void* cldhash_memcpy(
     return dest;
 }
 
+/* Constant-time buffer equality: the loop always runs over all n bytes and
+ * there is no data-dependent branch or early exit, so the running time does
+ * not reveal the position of the first difference. Returns false when
+ * either pointer is NULL. */
+static inline bool cldhashrt_bytes_equal_ct(const void* a, const void* b, size_t n)
+{
+    const uint8_t* x = (const uint8_t*)a;
+    const uint8_t* y = (const uint8_t*)b;
+    uint32_t acc = 0;
+    size_t i;
+
+    if (!a || !b)
+        return false;
+
+    for (i = 0; i < n; ++i)
+        acc |= (uint32_t)(x[i] ^ y[i]);
+
+    /* Branchless zero test: acc | -acc has the top bit set iff acc != 0. */
+    acc |= (uint32_t)(0U - acc);
+    return (bool)(((acc >> 31) ^ 1U) & 1U);
+}
+
 #define CLDHASHRT_H_DECLARE_TYPE(SFX, TYPE)                                   \
     typedef TYPE CLDHASHRT_H_JOIN(CLDHashBlockResult, SFX)                    \
         [CLDHASHRT_H_HASH_BYTES / sizeof(TYPE)];                              \
@@ -364,13 +391,13 @@ CLDHASHRT_H_DECLARE_TYPE(64, uint64_t);
 #undef CLDHASHRT_H_DECLARE_TYPE
 
 /* -------------------------------------------------------------------------
- * Hash-core helpers - byte-identical formulas from the original cldhash.h:
- *   - cldhash_load*    : memcpy-style typed loads, any alignment (P5);
- *   - cldhash_load_le* : canonical little-endian byte-stream assembly (P4);
- *   - cldhash_postmix* : final avalanche pass for widths < 64 bit (P2);
+ * Hash-core helpers - byte-identical formulas from the single-header Constantless Difference cldhash.h:
+ *   - cldhash_load*    : memcpy-style typed loads, any alignment;
+ *   - cldhash_load_le* : canonical little-endian byte-stream assembly;
+ *   - cldhash_postmix* : final avalanche pass for widths < 64 bit;
  *   - cldhash_rotl* / cldhash_vec4_len* : block-layer mixing primitives.
- * Plus the constant-free T-function seed mixer used for the per-block
- * salt (P3). All static inline: internal linkage, no exported symbols.
+ * Plus the Constantless Difference T-function seed mixer used for the per-block
+ * salt. All static inline: internal linkage, no exported symbols.
  * ------------------------------------------------------------------------ */
 
 static inline uint64_t cldhash_rotl64_small(uint64_t x, unsigned s)
@@ -378,7 +405,7 @@ static inline uint64_t cldhash_rotl64_small(uint64_t x, unsigned s)
     return (uint64_t)((x << s) | (x >> (64U - s)));
 }
 
-/* Constant-free bijective 64-bit seed mixer for (block_index, byte_size,
+/* Constantless Difference bijective 64-bit seed mixer for (block_index, byte_size,
  * layer): only Klimov-Shamir T steps x + (x*x | 5), xorshifts and
  * rotations by small numbers (<= 64). Every step is a permutation of
  * Z_{2^64}, and (size, layer) enter by XOR with a constant, so distinct
@@ -869,6 +896,23 @@ CLDHASHRT_H_DEFINE_HASH_API(64, uint64_t)
     CLDHASHRT_H_DEFINE_STRING_API(64, uint64_t)
 
 #undef CLDHASHRT_H_DEFINE_STRING_API
+
+/* Constant-time digest comparison: two 256-bit digests of the given width.
+ * Runs in time independent of the digest contents - use it instead of
+ * memcmp whenever the expected value must not leak through timing. */
+#define CLDHASHRT_H_DEFINE_EQUAL_API(SFX, TYPE)                              \
+    static inline bool CLDHASHRT_H_JOIN(cldhashrt_digest_equal_ct, SFX)(      \
+        const TYPE* a, const TYPE* b)                                        \
+    {                                                                        \
+        return cldhashrt_bytes_equal_ct(a, b, CLDHASHRT_H_HASH_BYTES);        \
+    }
+
+CLDHASHRT_H_DEFINE_EQUAL_API(8, uint8_t)
+CLDHASHRT_H_DEFINE_EQUAL_API(16, uint16_t)
+CLDHASHRT_H_DEFINE_EQUAL_API(32, uint32_t)
+CLDHASHRT_H_DEFINE_EQUAL_API(64, uint64_t)
+
+#undef CLDHASHRT_H_DEFINE_EQUAL_API
 
 #define CLDHASHRT_H_DEFINE_STREAM_API(SFX, TYPE)                             \
     static inline CLDHASHRT_H_JOIN(CLDHashStream, SFX)*                      \
@@ -1588,6 +1632,25 @@ inline void cldhash_stream_free(CLDHashStream<Ty>* st)
 }
 
 CLDHASHRT_H_TEMPLATE_TY
+inline bool cldhashrt_digest_equal_ct(const Ty* a, const Ty* b) noexcept
+{
+    using UTy = cldhash_uint_t<Ty>;
+
+    if constexpr (sizeof(UTy) == 1U)
+        return cldhashrt_digest_equal_ct8(
+            reinterpret_cast<const uint8_t*>(a), reinterpret_cast<const uint8_t*>(b));
+    else if constexpr (sizeof(UTy) == 2U)
+        return cldhashrt_digest_equal_ct16(
+            reinterpret_cast<const uint16_t*>(a), reinterpret_cast<const uint16_t*>(b));
+    else if constexpr (sizeof(UTy) == 4U)
+        return cldhashrt_digest_equal_ct32(
+            reinterpret_cast<const uint32_t*>(a), reinterpret_cast<const uint32_t*>(b));
+    else
+        return cldhashrt_digest_equal_ct64(
+            reinterpret_cast<const uint64_t*>(a), reinterpret_cast<const uint64_t*>(b));
+}
+
+CLDHASHRT_H_TEMPLATE_TY
 inline bool cldhash_stream_update_bytes(
     CLDHashStream<Ty>* st,
     const void* data,
@@ -1635,7 +1698,7 @@ inline size_t cldhash_stream_finalize(
         return cldhash_stream_finalize64(st, result);
 }
 
-#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+#if CLDHASHRT_H_HAVE_STD_STRING /* std::string API needs a hosted stdlib */
 CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline std::string cldhash_hash_string(const Ty* data, size_t count)
 {
@@ -1660,7 +1723,7 @@ inline std::string cldhash_hash_string(const Ty* data, size_t count)
 }
 #endif /* CLDHASHRT_H_HAVE_STD_STRING */
 
-#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+#if CLDHASHRT_H_HAVE_STD_STRING /* std::string API needs a hosted stdlib */
 CLDHASHRT_H_TEMPLATE_TY_DEFAULT
 inline std::string cldhash_hash_fullstring(const Ty* data, size_t count)
 {
@@ -1685,7 +1748,7 @@ inline std::string cldhash_hash_fullstring(const Ty* data, size_t count)
 }
 #endif /* CLDHASHRT_H_HAVE_STD_STRING */
 
-#if CLDHASHRT_H_HAVE_STD_STRING /* P7: std::string API needs hosted stdlib */
+#if CLDHASHRT_H_HAVE_STD_STRING /* std::string API needs a hosted stdlib */
 CLDHASHRT_H_TEMPLATE_TY
 inline std::string cldhash_stream_fullstring(CLDHashStream<Ty>* st)
 {
@@ -1778,6 +1841,11 @@ inline std::string cldhash_stream_fullstring(CLDHashStream<Ty>* st)
     CLDHASHRT_H_PICK_DATA((data) + 0, cldhash_hash_fullstring8,               \
         cldhash_hash_fullstring16, cldhash_hash_fullstring32,               \
         cldhash_hash_fullstring64)(data, count, out, out_size)
+
+#define cldhashrt_digest_equal_ct(a, b)                                     \
+    CLDHASHRT_H_PICK_DATA((a) + 0, cldhashrt_digest_equal_ct8,                \
+        cldhashrt_digest_equal_ct16, cldhashrt_digest_equal_ct32,           \
+        cldhashrt_digest_equal_ct64)(a, b)
 
 #define cldhash_stream_update_bytes(st, data, len)                          \
     CLDHASHRT_H_PICK_STREAM(st, cldhash_stream_update_bytes8,                 \

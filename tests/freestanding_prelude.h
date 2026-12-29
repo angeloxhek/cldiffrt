@@ -9,7 +9,7 @@
  *   standard include directory (including the compiler's own freestanding
  *   copies), so this file supplies that minimal subset itself, together
  *   with the two compile-time allocator macros that cldhashrt.h requires in
- *   freestanding mode (P7: there is no default allocator without a hosted
+ *   freestanding mode (there is no default allocator without a hosted
  *   stdlib, by design).
  *
  *   The repository root therefore contains no <stdint.h>/<stddef.h>/
@@ -183,7 +183,7 @@ typedef int wchar_t;
 /* ========================================================================= */
 
 /* ========================================================================= */
-/* Allocator (P7): cldhashrt.h hard-errors in freestanding mode unless BOTH  */
+/* Allocator: cldhashrt.h hard-errors in freestanding mode unless BOTH        */
 /* macros are predefined. This deterministic in-BSS bump allocator keeps the */
 /* freestanding units linkable and runnable without libc.                    */
 /* ========================================================================= */

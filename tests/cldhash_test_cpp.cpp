@@ -7,7 +7,7 @@
  * determinism, empty-input handling, byte-stream == one-shot equivalence
  * with irregular chunking from an unaligned source, and avalanche
  * statistics for the 64-bit variant. Reference vectors are checked in
- * all SIMD configurations (canonical 16 lanes, P1; AUDIT.md F1).
+ * all SIMD configurations (canonical 16 lanes).
  */
 #include <cstdint>
 #include <cstddef>
@@ -73,30 +73,30 @@ static void test_vectors()
     CHECK(cldhash_hash_raw<uint64_t>(four, 4, h) == 1U, "cpp u64 4w layers==1");
     CHECK(cldhash_hash_string64(four, 4, hexbuf, sizeof hexbuf) &&
           std::strcmp(hexbuf,
-              "bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212") == 0,
+              "c319126da803d5e9cf5d5b5aee9996fb704f2db58f3c43b109fcf861fe80ea6f") == 0,
           "cpp u64 4w vector (suffixed string API): %s", hexbuf);
     CHECK(cldhash_hash_string64(zero64, 1, hexbuf, sizeof hexbuf) &&
           std::strcmp(hexbuf,
-              "79c46302f216b93c0955f7220a1116a5a066e17ec157e39b6a30269c76648a4f") == 0,
+              "7b0cd924513de93a7109f100b8502a805368244045affc8039715d2335f5d8ce") == 0,
           "cpp u64 [0] vector: %s", hexbuf);
 
     /* uint8_t bytes through the template (reinterpreted as uint8_t). */
     CHECK(cldhash_hash_string8((const uint8_t*)"abc", 3, hexbuf, sizeof hexbuf) &&
           std::strcmp(hexbuf,
-              "2d0aaa8d787de1a7b03bba6b4f2aef2f7c19dcf283d51b661448657b21b77459") == 0,
+              "bbfaf0cf2e216aed3f47f3033fde2ba3a33af64d6fc5e73a3a18e75c18901809") == 0,
           "cpp u8 abc vector: %s", hexbuf);
 
 #if CPP_TEST_HAVE_STD_STRING
     {
         const std::string hex = cldhash_hash_string<uint64_t>(four, 4);
-        CHECK(hex == "bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212",
+        CHECK(hex == "c319126da803d5e9cf5d5b5aee9996fb704f2db58f3c43b109fcf861fe80ea6f",
               "cpp std::string u64 4w vector: %s", hex.c_str());
         const std::string full = cldhash_hash_fullstring<uint64_t>(four, 4);
-        CHECK(full == "CLDH1/64/1/bafae22955264f78c0406bb2b8d73cead77fad57933c084a555079e65b1a2212",
+        CHECK(full == "CLDH1/64/1/c319126da803d5e9cf5d5b5aee9996fb704f2db58f3c43b109fcf861fe80ea6f",
               "cpp fullstring u64 4w: %s", full.c_str());
         const std::string hex8 = cldhash_hash_string<uint8_t>(
             reinterpret_cast<const uint8_t*>("abc"), 3);
-        CHECK(hex8 == "2d0aaa8d787de1a7b03bba6b4f2aef2f7c19dcf283d51b661448657b21b77459",
+        CHECK(hex8 == "bbfaf0cf2e216aed3f47f3033fde2ba3a33af64d6fc5e73a3a18e75c18901809",
               "cpp std::string u8 abc vector: %s", hex8.c_str());
     }
 #endif
@@ -241,20 +241,55 @@ static void test_avalanche_u64()
     CHECK(mean > 0.48 && mean < 0.52, "cpp u64 avalanche mean %.4f in (0.48,0.52)", mean);
 }
 
+static void test_digest_equal_ct()
+{
+    const uint64_t words[2] = { 0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL };
+    uint64_t h1[4], h2[4];
+    unsigned char bb[32];
+
+    CHECK(cldhash_hash_raw<uint64_t>(words, 2, h1) != 0U, "cpp ct: hash for compare setup");
+    std::memcpy(h2, h1, sizeof h2);
+
+    CHECK(cldhashrt_digest_equal_ct<uint64_t>(h1, h2), "cpp ct: identical digests equal");
+    CHECK(cldhashrt_digest_equal_ct<uint64_t>(h1, h1), "cpp ct: self-compare equal");
+
+    h2[0] ^= 1ULL;
+    CHECK(!cldhashrt_digest_equal_ct<uint64_t>(h1, h2), "cpp ct: first-bit difference detected");
+    std::memcpy(h2, h1, sizeof h2);
+    h2[3] ^= (1ULL << 63);
+    CHECK(!cldhashrt_digest_equal_ct<uint64_t>(h1, h2), "cpp ct: last-bit difference detected");
+
+    CHECK(!cldhashrt_digest_equal_ct<uint64_t>(nullptr, h1), "cpp ct: NULL left rejected");
+    CHECK(!cldhashrt_digest_equal_ct<uint64_t>(h1, nullptr), "cpp ct: NULL right rejected");
+
+    CHECK(cldhashrt_digest_equal_ct64(h1, h1), "cpp ct: suffixed self-compare equal");
+    CHECK(cldhashrt_bytes_equal_ct(h1, h1, sizeof h1), "cpp ct: identical buffers equal");
+    CHECK(!cldhashrt_bytes_equal_ct(h1, h2, sizeof h1), "cpp ct: differing buffers detected");
+
+    std::memcpy(bb, h1, sizeof bb);
+    CHECK(cldhashrt_digest_equal_ct<unsigned char>(bb, bb), "cpp ct: u8 template equal");
+    CHECK(cldhashrt_digest_equal_ct<uint32_t>(
+              reinterpret_cast<const uint32_t*>(h1),
+              reinterpret_cast<const uint32_t*>(h1)),
+          "cpp ct: u32 template equal");
+}
+
 static void run_all_tests()
 {
     test_vectors();
     test_template_vs_suffixed_and_stream();
     test_failure_and_determinism();
     test_avalanche_u64();
+    test_digest_equal_ct();
 }
 
 int main()
 {
     /*
-     * cldiffrt addition: repeat the whole suite under every available
-     * runtime backend (reference vectors are canonical since P1); the
-     * test RNG is re-seeded per backend for an identical data sequence.
+     * The whole suite runs under every available runtime backend: the
+     * reference vectors are canonical, so they must pass byte-for-byte in
+     * SCALAR/SSE2/AVX2/AVX512 alike. The test RNG is re-seeded per backend
+     * so every backend also runs the identical random-data sequence.
      */
     static const cldiffrt_backend_t backends[] = {
         CLDIFFRT_BACKEND_SCALAR,

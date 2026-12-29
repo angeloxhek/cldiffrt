@@ -20,13 +20,13 @@
  *   single backend switch accelerates cldiff and cldhash together.
  *
  * Mathematical guarantees:
- *   Formulas, rounds, constants, salt derivation and digest format are
- *   byte-for-byte the original cldhash.h code INCLUDING the upstream
- *   P1-P8 changeset (canonical fixed 16-lane clddiffv2 keystream, width
- *   final avalanche, T-function seed salt, canonical little-endian word
- *   loads, honest byte realsize units, tail words retaining keystream)
- *   - only exported symbol names differ, so every backend produces
- *   identical 256-bit digests.
+ *   Formulas, rounds, salt derivation and digest format are byte-for-byte
+ *   the original Constantless Difference cldhash code: the fixed 16-lane
+ *   clddiffv2 keystream with its per-block feed-forward, the per-width
+ *   final avalanche, the T-function seed salt, canonical little-endian
+ *   word loads, byte realsize units and tail words that retain keystream.
+ *   Only exported symbol names differ, so every backend produces identical
+ *   256-bit digests.
  *
  * Requirements:
  *   - C11 or C++17/20; freestanding-safe (-ffreestanding -nostdinc with
@@ -53,16 +53,12 @@
 /*
  * Always call the extern "C" dispatcher entry points (cldiffv2_fast8, ...):
  * they exist in every build - hosted or freestanding, C or C++ - unlike the
- * header's C++ template wrappers, which are hosted-C++-only.
- *
- * P1: the cldhash keystream uses the CANONICAL fixed 16-lane clddiffv2
- * generator (cldiffv2_fast*_fixed16), independent of any compile-time
- * lane configuration - digests are identical in every backend and build.
+ * header's C++ template wrappers, which are hosted-C++-only. The generator
+ * itself is the fixed 16-lane cldiffv2 with the mandatory per-block
+ * feed-forward, so digests are identical in every backend and build.
  */
-#define CLDHASHRT_V2F16_I(SFX) cldiffv2_fast##SFX##_fixed16
-#define CLDHASHRT_V2F16(SFX) CLDHASHRT_V2F16_I(SFX)
-#define CLDHASHRT_H_CALL_DIFFV2(SFX, TYPE, P, G, W, X, OUT) \
-        CLDHASHRT_V2F16(SFX)((P), (G), (W), (X), (OUT))
+#define CLDHASHRT_H_CALL_DIFFV2(SFX, TYPE, P, G, W, X, OUT)                   \
+        CLDHASHRT_H_JOIN(cldiffv2_fast, SFX)((P), (G), (W), (X), (OUT))
 #define CLDHASHRT_H_CALL_DIFFV3(SFX, TYPE, P, G, W, X) \
         CLDHASHRT_H_JOIN(cldiffv3_fast, SFX)((P), (G), (W), (X))
 #endif
@@ -322,7 +318,7 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
         }                                                                   \
                                                                             \
         /* Final avalanche pass (W < 64 only): per-word post-mix with a     \
-         * forward chain (P2). Without it the narrow widths show a          \
+         * forward chain. Without it the narrow widths show a          \
          * ~0.22-0.28 MSB flip probability because the triangular          \
          * T-function rounds do not carry high-bit differences downward;   \
          * sequential (in-place) chaining propagates each word's           \
@@ -365,5 +361,3 @@ CLDHASHRT_H_DEFINE_DIFF_ADAPTER(64, uint64_t)
 #undef CLDHASHRT_FN
 #undef CLDHASHRT_FN_X
 #undef CLDHASHRT_FN_I
-#undef CLDHASHRT_V2F16
-#undef CLDHASHRT_V2F16_I
